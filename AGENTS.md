@@ -32,3 +32,18 @@ Fusion Desk — расширение Chrome, которое объединяет
 - Формат — `type(scope): AI <описание>`. Описание на английском со строчной буквы, без точки. Для общей правки опусти область. Примеры — `fix(sync): AI preserve local edits`, `docs: AI clarify backup rules`.
 - Push выполняет пользователь. Переписывай историю только с его явного согласия и после создания резервной ветки.
 - В итоге кратко сообщи, что изменилось, какие проверки прошли, что не удалось проверить и почему. Укажи хеш коммита и оставшиеся вопросы, если они есть.
+
+### Подпись коммита
+
+В конце сообщения каждого коммита оставь одну пустую строку и добавь подпись `Co-Authored-By: {agent} {model} {version} <{email}>`. Подставь имя агента, название и версию текущей модели и адрес для соавторства. Если среда добавляет подпись автоматически, не дублируй её.
+
+Примеры подписей для разных агентов и моделей
+
+```text
+Co-Authored-By: Codex Astra 6.3 <noreply@openai.com>
+Co-Authored-By: Codex Sol 6.2 <noreply@openai.com>
+Co-Authored-By: Codex Luna 6 <noreply@openai.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+Co-Authored-By: ZCode GLM 5.4 <noreply@z.ai>
+```
