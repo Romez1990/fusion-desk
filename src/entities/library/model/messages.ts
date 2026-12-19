@@ -13,8 +13,13 @@ export function marks(row: Message): Span[] {
   const spans: Span[] = [];
   const stack: number[] = [];
   for (const match of content(row).matchAll(
-    /```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^\x60]*`+|\[[^\]\n]*\]\([^)]*\)|[[\]]/g,
+    /```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^\x60]*`+|\[Fusion Desk\]\r?\n[\s\S]*?\r?\n\[\/Fusion Desk\]|\[[^\]\n]*\]\([^)]*\)|[[\]]/g,
   )) {
+    if (
+      (!stack.length && match[0].startsWith("[Fusion Desk]\n")) ||
+      (!stack.length && match[0].startsWith("[Fusion Desk]\r\n"))
+    )
+      spans.push([match.index, match.index + match[0].length]);
     if (match[0] === "[") stack.push(match.index);
     if (match[0] === "]") {
       const start = stack.pop();

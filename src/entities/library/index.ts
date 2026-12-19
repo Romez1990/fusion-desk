@@ -1,3 +1,15 @@
+export {
+  type ActionName,
+  applyVersion,
+  type Block,
+  Changed,
+  current,
+  emptyBlock,
+  type Job,
+  type Memory,
+  type Prompt,
+  toggleVersion,
+} from "./model/memory";
 export { type Action, content, mark, marks, parts, relocate, working } from "./model/messages";
 export {
   beginRead,
@@ -8,8 +20,11 @@ export {
   find,
   linked,
   load,
+  observeMemory,
   pause,
   rename,
   save,
   updateMessage,
+  updateTemplate,
+  writeMemory,
 } from "./model/storage";

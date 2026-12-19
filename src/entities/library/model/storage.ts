@@ -1,6 +1,7 @@
-import Dexie, { type Table } from "dexie";
+import Dexie, { liveQuery, type Table } from "dexie";
 import { key, type Message, messages, type Source } from "../../../shared/lib/chat";
 import { mergeHistory } from "./history";
+import { Changed, type Memory } from "./memory";
 import { type Action, change, validateLocal } from "./messages";
 
 export type Conversation = { id: string; title: string };
@@ -41,6 +42,38 @@ export type Chat = Source & {
   unfinished?: boolean;
 };
 const chats: Table<Chat, string> = db.table("chats");
+db.version(3).stores({ memory: "revision" });
+const memory: Table<Memory, number> = db.table("memory");
+async function readMemory(): Promise<Memory> {
+  return (
+    (await memory.toCollection().first()) ?? { revision: 0, blocks: [], templates: [], orders: {} }
+  );
+}
+export const observeMemory = liveQuery(readMemory);
+export function writeMemory(snapshot: Memory, change: (draft: Memory) => void) {
+  return transactMemory((draft) => {
+    if (draft.revision !== snapshot.revision) throw new Changed();
+    change(draft);
+  });
+}
+type Template = Memory["templates"][number];
+export function updateTemplate(before: Template, after: Template) {
+  return transactMemory((draft) => {
+    const item = draft.templates.find((t) => t.id === before.id);
+    if (!item || item.text !== before.text || item.title !== before.title) throw new Changed();
+    item.title = after.title;
+    item.text = after.text;
+  });
+}
+function transactMemory(change: (draft: Memory) => void) {
+  return db.transaction("rw", memory, async () => {
+    const draft = await readMemory();
+    change(draft);
+    await memory.delete(draft.revision);
+    draft.revision++;
+    await memory.add(draft);
+  });
+}
 
 export function linked(chat: string) {
   return chats.where("chat").equals(chat).count();

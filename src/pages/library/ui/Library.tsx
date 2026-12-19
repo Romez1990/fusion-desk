@@ -23,9 +23,14 @@ import { Busy } from "../../../shared/ui/Busy";
 import { timeline } from "../model/timeline";
 import { useFeed } from "../model/useFeed";
 import { useLibrary, useTitle } from "../model/useLibrary";
+import { Memory } from "./Memory";
 import { Messages } from "./Messages";
 
-type RowProps = { row: Conversation; markError: (id: string, failed: boolean) => void };
+type RowProps = {
+  dialogs: Conversation[];
+  row: Conversation;
+  markError: (id: string, failed: boolean) => void;
+};
 
 export function Library() {
   const library = useLibrary();
@@ -34,6 +39,7 @@ export function Library() {
 
   return (
     <Container component="main" maxWidth="md" sx={{ py: 6 }}>
+      <Memory dialogs={library.rows} dialog="" />
       {library.failed && (
         <Alert severity="error">Не все изменения записаны. Повторите запись у диалога.</Alert>
       )}
@@ -77,7 +83,7 @@ export function Library() {
             </Paper>
           )}
           {library.rows.map((row) => (
-            <Row key={row.id} row={row} markError={library.markError} />
+            <Row dialogs={library.rows} key={row.id} row={row} markError={library.markError} />
           ))}
         </Stack>
       </Stack>
@@ -140,7 +146,7 @@ function TitleField({
   );
 }
 
-function Row({ row, markError }: RowProps) {
+function Row({ dialogs, row, markError }: RowProps) {
   const feed = useFeed(row.id);
   const editor = useTitle(row, markError);
   const button = useRef<HTMLButtonElement>(null);
@@ -243,6 +249,7 @@ function Row({ row, markError }: RowProps) {
             В истории {chat.service} есть пропуск.
           </Alert>
         ))}
+      <Memory dialogs={dialogs} dialog={row.id} />
       <Messages rows={timeline(feed.rows ?? [])} />
       {editor.status === "failed" && (
         <Alert severity="error" action={<Button onClick={editor.retry}>Повторить</Button>}>
