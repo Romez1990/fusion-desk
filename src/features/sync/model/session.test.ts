@@ -98,3 +98,60 @@ it("unit: reads only requested Grok responses in chronological order", async () 
     "Reply",
   ]);
 });
+
+it.each(["complete", "missing", "changed", "automatic"])(
+  "unit: handles %s Grok multi-batch reads",
+  async (mode) => {
+    const responses = Array.from({ length: 51 }, (_, index) => ({
+      responseId: String(index),
+      sender: "human",
+      message: "test",
+      createTime: "2026-02-01",
+    }));
+    vi.stubGlobal("location", { href: "https://grok.com/c/first" });
+    vi.stubGlobal("document", { cookie: mode === "changed" ? "x-userid=b" : "x-userid=a" });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ responseNodes: responses }))
+      .mockResolvedValueOnce(Response.json({ responses: responses.slice(0, 50) }))
+      .mockResolvedValueOnce(
+        Response.json({ responses: mode === "missing" ? [] : responses.slice(50) }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const read = readChat({ ...source, service: "Grok", org: "" }, mode !== "automatic");
+    if (mode === "complete") {
+      const result = await read;
+      expect(result).toHaveLength(51);
+      expect(result[50]?.exact).toBe(Date.parse("2026-02-01"));
+    } else
+      await expect(read).rejects.toThrow(
+        mode === "changed"
+          ? "Navigation"
+          : mode === "missing"
+            ? "Incomplete batch"
+            : "Manual import required",
+      );
+    expect(fetch).toHaveBeenCalledTimes(mode === "automatic" ? 1 : mode === "changed" ? 2 : 3);
+  },
+);
+
+it("unit: refreshes the latest Grok messages in one request after manual import", async () => {
+  const responses = Array.from({ length: 51 }, (_, index) => ({
+    responseId: String(index),
+    sender: "human",
+    message: "test",
+  }));
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ responseNodes: responses }))
+    .mockResolvedValueOnce(Response.json({ responses: responses.slice(1) }));
+  vi.stubGlobal("fetch", fetch);
+  const rows = await readChat(
+    { ...source, service: "Grok", org: "" },
+    false,
+    undefined,
+    responses.slice(0, 50).map((row) => row.responseId),
+  );
+  expect(rows.at(-1)?.id).toBe("50");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

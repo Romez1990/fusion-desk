@@ -29,29 +29,26 @@ export function Connection() {
           {source.service} · Чат подключён к диалогу «{title}». Последняя синхронизация —{" "}
           {new Date(chat.updated).toLocaleString("ru")}.
         </Alert>
-        {source.service === "Claude" && (
-          <>
-            {paused ? (
-              <Typography>Синхронизация приостановлена на час.</Typography>
-            ) : chat.unfinished ? (
-              <Typography>Синхронизация не завершена.</Typography>
-            ) : (
-              chat.gap && <Typography>В истории есть пропуск.</Typography>
-            )}
-            {error && (
-              <Alert severity="error">
-                Не удалось выполнить команду. Проверьте аккаунт и адрес чата.
-              </Alert>
-            )}
-            <Button disabled={busy} onClick={() => form.control(!paused)}>
-              {paused ? "Возобновить синхронизацию" : "Прервать"}
-            </Button>
-            {!paused && (chat.gap || chat.unfinished) && (
-              <Button disabled={busy} onClick={() => form.control(false)}>
-                Повторить сейчас
-              </Button>
-            )}
-          </>
+
+        {paused ? (
+          <Typography>Синхронизация приостановлена на час.</Typography>
+        ) : chat.unfinished ? (
+          <Typography>Синхронизация не завершена.</Typography>
+        ) : (
+          chat.gap && <Typography>В истории есть пропуск.</Typography>
+        )}
+        {error && (
+          <Alert severity="error">
+            Не удалось выполнить команду. Проверьте аккаунт и адрес чата.
+          </Alert>
+        )}
+        <Button disabled={busy} onClick={() => form.control(!paused)}>
+          {paused ? "Возобновить синхронизацию" : "Прервать"}
+        </Button>
+        {!paused && (source.service === "Grok" || chat.gap || chat.unfinished) && (
+          <Button disabled={busy} onClick={() => form.control(false)}>
+            Повторить сейчас
+          </Button>
         )}
       </Stack>
     );

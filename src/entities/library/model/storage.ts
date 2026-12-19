@@ -60,7 +60,7 @@ export function beginRead(source: Source) {
     const chat = await find(source);
     if (!chat || (chat.pausedUntil ?? 0) > Date.now()) return false;
     await chats.update(chat.id, { unfinished: true });
-    return true;
+    return source.service === "Grok" ? chat.rows.map((row) => row.id) : [];
   });
 }
 export async function find(source: Source) {
@@ -108,9 +108,7 @@ export async function save(
       id: key(source),
       conversation,
       updated,
-      ...(source.service === "Claude"
-        ? mergeHistory(previous, rows, updated)
-        : { rows: [...new Map([...previous, ...rows].map((row) => [row.id, row])).values()] }),
+      ...mergeHistory(previous, rows, updated),
     };
     if (!current()) throw new Error("Writer changed");
     await chats.put(chat);

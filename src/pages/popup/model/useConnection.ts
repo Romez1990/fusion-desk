@@ -24,7 +24,7 @@ export function useConnection() {
   const [title, rename] = useState("");
   const source = state?.source;
   useEffect(() => {
-    if (source?.service !== "Claude") return;
+    if (!source) return;
     const subscription = liveQuery(() => find(source)).subscribe({
       next: (chat) => setState((old) => (old && old.source === source ? { ...old, chat } : old)),
       error: () => setError(true),
@@ -40,7 +40,10 @@ export function useConnection() {
       if (current.tab !== state.tab || key(current.source) !== key(state.source))
         throw new Error("Source changed");
       await pause(state.source, paused);
-      await browser.tabs.sendMessage(state.tab, { kind: "refresh" });
+      await browser.tabs.sendMessage(state.tab, {
+        kind: "refresh",
+        expected: paused ? undefined : state.source,
+      });
     } catch {
       console.error("Synchronization command failed");
       setError(true);
@@ -64,6 +67,7 @@ export function useConnection() {
       const rows = await browser.tabs.sendMessage(state.tab, {
         kind: "inspect",
         expected: state.source,
+        manual: true,
       });
       if (!rows) throw new Error("Chat unavailable");
       const chat = await save(state.source, rows, { conversation, title });

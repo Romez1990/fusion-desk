@@ -1,4 +1,12 @@
-import { identifier, message, messages, record, type Source } from "../../../shared/lib/chat";
+import {
+  identifier,
+  key,
+  type Message,
+  message,
+  messages,
+  record,
+  type Source,
+} from "../../../shared/lib/chat";
 
 // Bound stalled reads so a later observation can retry.
 const requestTimeout = 15_000;
@@ -46,7 +54,12 @@ async function request(path: string, body?: unknown) {
   return record(await response.json());
 }
 
-export async function readChat(source: Source) {
+export async function readChat(
+  source: Source,
+  manual = false,
+  current = () => true,
+  known: string[] = [],
+) {
   if (source.service === "Claude") {
     const data = await request(
       `/api/organizations/${source.org}/chat_conversations/${source.chat}?tree=False&rendering_mode=messages`,
@@ -92,31 +105,50 @@ export async function readChat(source: Source) {
   const tree = await request(`${path}/response-node?includeThreads=true`);
   const nodes = tree.responseNodes ?? tree.nodes;
   if (!nodes || typeof nodes !== "object") throw new Error("Missing response nodes");
-  const responseIds = Object.entries(nodes).map(([id, node]) =>
+  let responseIds = Object.entries(nodes).map(([id, node]) =>
     identifier(record(node).responseId ?? id),
   );
   if (!responseIds.length) throw new Error("Empty chat");
-  const data = await request(`${path}/load-responses`, { responseIds });
-  if (!Array.isArray(data.responses)) throw new Error("Missing responses");
-  return messages(
-    data.responses
-      .map(record)
-      .sort((a, b) => Date.parse(String(a.createTime)) - Date.parse(String(b.createTime)))
-      .map((row) => {
-        if (
-          !responseIds.includes(identifier(row.responseId)) ||
-          (row.conversationId && row.conversationId !== source.chat)
-        )
-          throw new Error("Unexpected response");
-        return message(
-          row.responseId,
-          row.sender === "human"
-            ? "user"
-            : row.sender === "assistant" || row.sender === "grok"
-              ? "assistant"
-              : row.sender,
-          row.message,
-        );
-      }),
-  );
+  // Keep automatic multi-request imports disabled until account switching is verified.
+  const batchSize = 50;
+  if (!manual && responseIds.length > batchSize) {
+    const saved = new Set(known);
+    const fresh = responseIds.filter((id) => !saved.has(id));
+    if (fresh.length >= batchSize) throw new Error("Manual import required");
+    const recent = new Set([...known.slice(fresh.length - batchSize), ...fresh]);
+    responseIds = responseIds.filter((id) => recent.has(id));
+  }
+  const rows = new Map<string, Message>();
+  for (let offset = 0; offset < responseIds.length; offset += batchSize) {
+    if (!current() || (offset && key(await identify()) !== key(source)))
+      throw new Error("Navigation");
+    const batch = responseIds.slice(offset, offset + batchSize);
+    const data = await request(`${path}/load-responses`, { responseIds: batch });
+    if (!Array.isArray(data.responses)) throw new Error("Missing responses");
+    const pending = new Set(batch);
+    for (const value of data.responses) {
+      const row = record(value);
+      const id = identifier(row.responseId);
+      if (
+        !pending.delete(id) ||
+        rows.has(id) ||
+        (row.conversationId && row.conversationId !== source.chat)
+      )
+        throw new Error("Unexpected response");
+      const item = message(
+        id,
+        row.sender === "human" ? "user" : row.sender === "grok" ? "assistant" : row.sender,
+        row.message,
+      );
+      if (typeof row.createTime === "string" && Number.isFinite(Date.parse(row.createTime)))
+        item.exact = Date.parse(row.createTime);
+      if (row.parentResponseId) item.parent = identifier(row.parentResponseId);
+      rows.set(id, item);
+    }
+    if (pending.size) throw new Error("Incomplete batch");
+  }
+  const ordered = messages(responseIds.map((id) => rows.get(id)));
+  if (ordered.every((row) => row.exact !== undefined))
+    ordered.sort((a, b) => (a.exact ?? 0) - (b.exact ?? 0));
+  return ordered;
 }

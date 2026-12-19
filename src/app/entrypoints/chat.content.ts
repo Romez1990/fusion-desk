@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { confirmed, identify, readChat, route } from "../../features/sync";
-import type { Source } from "../../shared/lib/chat";
+import { key, type Source } from "../../shared/lib/chat";
 
 // Coalesce chat rendering bursts and renew the background writer lease.
 const heartbeat = 3000;
@@ -19,21 +19,29 @@ export default defineContentScript({
     observer.observe(document.body, { subtree: true, characterData: true, childList: true });
     ctx.onInvalidated(() => observer.disconnect());
 
-    async function inspect(expected?: Source) {
+    let retry: Source | undefined;
+    async function inspect(expected?: Source, manual = false, known?: string[]) {
       const start = revision;
       if (!expected) return identify();
-      const rows = await confirmed(expected, () => readChat(expected), identify);
+      const full = manual || (!!retry && key(retry) === key(expected));
+      retry = undefined;
+      const rows = await confirmed(
+        expected,
+        () => readChat(expected, full, () => start === revision, known),
+        identify,
+      );
       if (start !== revision) throw new Error("Navigation");
       return rows;
     }
     browser.runtime.onMessage.addListener((request, _, reply) => {
       if (request?.kind === "refresh") {
         reset();
+        retry = request.expected;
         reply(true);
         return;
       }
       if (request?.kind !== "inspect") return;
-      inspect(request.expected).then(reply, () => reply(null));
+      inspect(request.expected, request.manual, request.known).then(reply, () => reply(null));
       return true;
     });
     async function tick() {
@@ -64,6 +72,7 @@ export default defineContentScript({
       }
     }
     function reset() {
+      retry = undefined;
       revision++;
       dirty = true;
       void browser.runtime.sendMessage({ kind: "release" }).catch(() => {

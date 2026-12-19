@@ -8,8 +8,9 @@ const sync = watcher({
   find: async (source) => Boolean(await find(source)),
   inspect: (tab) => browser.tabs.sendMessage(tab, { kind: "inspect" }),
   read: async (tab, source) => {
-    if (source.service === "Claude" && !(await beginRead(source))) return null;
-    return browser.tabs.sendMessage(tab, { kind: "inspect", expected: source });
+    const known = await beginRead(source);
+    if (!known) return null;
+    return browser.tabs.sendMessage(tab, { kind: "inspect", expected: source, known });
   },
   write: (source, rows, current) => save(source, rows, undefined, current),
   now: Date.now,

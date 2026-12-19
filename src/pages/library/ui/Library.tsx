@@ -20,6 +20,7 @@ import {
 import { useRef, useState } from "react";
 import type { Conversation } from "../../../entities/library";
 import { Busy } from "../../../shared/ui/Busy";
+import { timeline } from "../model/timeline";
 import { useFeed } from "../model/useFeed";
 import { useLibrary, useTitle } from "../model/useLibrary";
 
@@ -180,6 +181,51 @@ function Row({ row, markError }: RowProps) {
           <Busy />
         )}
       </Typography>
+      {feed.pauseFailed && (
+        <Alert severity="error">Не удалось изменить состояние синхронизации.</Alert>
+      )}
+      {(["Claude", "Grok"] as const).map((service) => {
+        const chats = feed.rows?.filter((chat) => chat.service === service);
+        if (!chats?.length) return null;
+        return (
+          <details key={service}>
+            <summary>
+              {service} · {chats.length}
+            </summary>
+            {chats.map((chat) => {
+              const paused = (chat.pausedUntil ?? 0) > Date.now();
+              const url = service === "Claude" ? "https://claude.ai/chat/" : "https://grok.com/c/";
+              return (
+                <Stack key={chat.id} sx={{ overflowWrap: "anywhere", alignItems: "start" }}>
+                  <Typography>
+                    {chat.rows[0]?.text.slice(0, 80)} · {chat.chat}
+                  </Typography>
+                  <Typography variant="body2">
+                    {new Date(chat.updated).toLocaleString("ru-RU")} ·{" "}
+                    {paused
+                      ? "Пауза"
+                      : chat.unfinished
+                        ? "Синхронизация не завершена"
+                        : chat.gap
+                          ? "Есть пропуск"
+                          : "Синхронизирован"}
+                  </Typography>
+                  <Button
+                    href={url + encodeURIComponent(chat.chat)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Открыть оригинал
+                  </Button>
+                  <Button onClick={() => feed.toggle(chat)}>
+                    {paused ? "Возобновить синхронизацию" : "Прервать"}
+                  </Button>
+                </Stack>
+              );
+            })}
+          </details>
+        );
+      })}
       {feed.failed && (
         <Alert severity="error" action={<Button onClick={feed.retry}>Повторить</Button>}>
           Не удалось загрузить переписку.
@@ -193,52 +239,37 @@ function Row({ row, markError }: RowProps) {
           </Alert>
         ))}
       <Stack spacing={2} sx={{ mt: 2 }}>
-        {feed.rows
-          ?.flatMap((chat) =>
-            chat.rows.map((message) => ({
-              chat,
-              message,
-              time: message.exact ?? message.estimated,
-            })),
-          )
-          .sort(
-            (a, b) =>
-              (a.time ?? Infinity) - (b.time ?? Infinity) ||
-              (a.message.exact !== undefined && b.message.exact !== undefined
-                ? a.message.id.localeCompare(b.message.id)
-                : 0),
-          )
-          .map(({ chat, message, time }) => (
-            <div key={chat.id + message.id}>
-              <Typography variant="subtitle2" color="primary">
-                {message.author === "user" ? "Вы" : "Ассистент"} · {chat.service}
-                {time !== undefined && (
-                  <span
-                    title={
-                      message.exact === undefined
-                        ? "Расчётное время по соседним репликам или первому наблюдению"
-                        : undefined
-                    }
-                  >
-                    {" "}
-                    · {message.exact === undefined && "≈"}
-                    {new Date(time).toLocaleString("ru-RU")}
-                  </span>
-                )}
-                {message.status &&
-                  " · " +
-                    {
-                      generating: "Генерируется",
-                      complete: "Завершён",
-                      interrupted: "Прерван",
-                      error: "Ошибка",
-                    }[message.status]}
-              </Typography>
-              <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                {message.text}
-              </Typography>
-            </div>
-          ))}
+        {timeline(feed.rows ?? []).map(({ chat, message, time }) => (
+          <div key={chat.id + message.id}>
+            <Typography variant="subtitle2" color="primary">
+              {message.author === "user" ? "Вы" : "Ассистент"} · {chat.service} · {chat.chat}
+              {time !== undefined && (
+                <span
+                  title={
+                    message.exact === undefined
+                      ? "Расчётное время по соседним репликам или первому наблюдению"
+                      : undefined
+                  }
+                >
+                  {" "}
+                  · {message.exact === undefined && "≈"}
+                  {new Date(time).toLocaleString("ru-RU")}
+                </span>
+              )}
+              {message.status &&
+                " · " +
+                  {
+                    generating: "Генерируется",
+                    complete: "Завершён",
+                    interrupted: "Прерван",
+                    error: "Ошибка",
+                  }[message.status]}
+            </Typography>
+            <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {message.text}
+            </Typography>
+          </div>
+        ))}
       </Stack>
       {editor.status === "failed" && (
         <Alert severity="error" action={<Button onClick={editor.retry}>Повторить</Button>}>
