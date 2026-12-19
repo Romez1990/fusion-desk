@@ -18,8 +18,9 @@ import {
   Typography,
 } from "@mui/material";
 import { useRef, useState } from "react";
+import type { Conversation } from "../../../entities/library";
 import { Busy } from "../../../shared/ui/Busy";
-import type { Conversation } from "../model/storage";
+import { useFeed } from "../model/useFeed";
 import { useLibrary, useTitle } from "../model/useLibrary";
 
 type RowProps = { row: Conversation; markError: (id: string, failed: boolean) => void };
@@ -138,6 +139,7 @@ function TitleField({
 }
 
 function Row({ row, markError }: RowProps) {
+  const feed = useFeed(row.id);
   const editor = useTitle(row, markError);
   const button = useRef<HTMLButtonElement>(null);
   const action = editor.editing ? "Готово" : "Отредактировать";
@@ -169,8 +171,34 @@ function Row({ row, markError }: RowProps) {
         </Tooltip>
       </Stack>
       <Typography color="text.secondary" variant="body2">
-        Корень · Нет источников · Нет сообщений
+        Корень ·{" "}
+        {feed.rows?.length ? (
+          `Источников — ${feed.rows.length}`
+        ) : feed.rows ? (
+          "Нет источников · Нет сообщений"
+        ) : (
+          <Busy />
+        )}
       </Typography>
+      {feed.failed && (
+        <Alert severity="error" action={<Button onClick={feed.retry}>Повторить</Button>}>
+          Не удалось загрузить переписку.
+        </Alert>
+      )}
+      {feed.rows?.map((chat) => (
+        <Stack key={chat.id} spacing={2} sx={{ mt: 2 }}>
+          {chat.rows.map((message) => (
+            <div key={message.id}>
+              <Typography variant="subtitle2" color="primary">
+                {message.author === "user" ? "Вы" : "Ассистент"} · {chat.service}
+              </Typography>
+              <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {message.text}
+              </Typography>
+            </div>
+          ))}
+        </Stack>
+      ))}
       {editor.status === "failed" && (
         <Alert severity="error" action={<Button onClick={editor.retry}>Повторить</Button>}>
           Не удалось записать название. Повторите запись.

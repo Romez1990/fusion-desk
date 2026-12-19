@@ -1,6 +1,7 @@
+import { liveQuery } from "dexie";
 import { useEffect, useRef, useState } from "react";
+import { type Conversation, create, load, rename } from "../../../entities/library";
 import { writeQueue } from "../../../shared/lib/writeQueue";
-import { type Conversation, create, load, rename } from "./storage";
 
 type State = "idle" | "pending" | "failed" | "saved";
 
@@ -12,32 +13,28 @@ export function useLibrary() {
   const [errors, setErrors] = useState(new Set<string>());
   const busy = useRef(false);
 
+  const unavailable = loading === "failed";
   useEffect(() => {
-    if (loading !== "pending") return;
-    let active = true;
-    load().then(
-      (result) => {
-        if (!active) return;
+    if (unavailable) return;
+    const subscription = liveQuery(load).subscribe({
+      next(result) {
         setRows(result);
         setLoading("saved");
       },
-      () => {
+      error() {
         console.error("Library read failed");
-        if (active) setLoading("failed");
+        setLoading("failed");
       },
-    );
-    return () => {
-      active = false;
-    };
-  }, [loading]);
-
+    });
+    return () => subscription.unsubscribe();
+  }, [unavailable]);
   async function add() {
     if (busy.current || !draft.trim()) return;
     busy.current = true;
     setCreating("pending");
     try {
-      const row = await create(draft);
-      setRows((current) => [...current, row]);
+      await create(draft);
+
       setDraft("");
       setCreating("saved");
     } catch {
