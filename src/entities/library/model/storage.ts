@@ -59,6 +59,7 @@ export async function save(
   source: Source,
   input: unknown,
   target?: { conversation: string; title: string },
+  current: () => boolean = () => true,
 ) {
   const rows = messages(input);
   return db.transaction("rw", conversations, chats, async () => {
@@ -80,6 +81,7 @@ export async function save(
       updated: Date.now(),
       rows: [...merged.values()],
     };
+    if (!current()) throw new Error("Writer changed");
     await chats.put(chat);
     return chat;
   });
