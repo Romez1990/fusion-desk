@@ -74,7 +74,7 @@ export async function fingerprint({ key, text }: Entry) {
   };
 }
 export function visible(b: Block, dialog: string) {
-  return !b.deleted && (!b.owner || b.owner === dialog || b.links.includes(dialog));
+  return !b.archived && !b.deleted && (!b.owner || b.owner === dialog || b.links.includes(dialog));
 }
 export function context(
   memory: Memory,

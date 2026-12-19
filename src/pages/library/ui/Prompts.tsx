@@ -5,8 +5,12 @@ import { type Memory, updateTemplate } from "../../../entities/library";
 import { writeQueue } from "../../../shared/lib/writeQueue";
 import { actions, defaults, instruction, render } from "../model/context";
 import type { Controls } from "../model/useMemory";
+import { useTree } from "../model/useTree";
+import { Folders, Located } from "./Folders";
 
-export function Templates({ api }: { api: Controls }) {
+export function Templates({ api, error }: { api: Controls; error: string }) {
+  const tree = useTree(api, "templates");
+  const templates = tree.filter(api.data.templates);
   const [id, select] = useState("");
   const [title, name] = useState("");
   const [text, set] = useState("");
@@ -41,7 +45,7 @@ export function Templates({ api }: { api: Controls }) {
     ).length;
     if (
       !confirm(
-        `Удалить шаблон «${template.title}»? Связанных блоков — ${count}. Инструкции сохранятся локально. Отменить удаление шаблона нельзя.`,
+        `Удалить шаблон «${template.title}»? Связанных блоков — ${count}. Инструкции сохранятся локально. Шаблон можно восстановить из корзины без прежних связей.`,
       )
     )
       return;
@@ -53,6 +57,14 @@ export function Templates({ api }: { api: Controls }) {
               p.local ??= template.text;
               delete p.template;
             }
+        m.trash ??= [];
+        m.trash.push({
+          kind: "Шаблон",
+          template,
+          title: template.title,
+          time: Date.now(),
+          id: crypto.randomUUID(),
+        });
         m.templates = m.templates.filter((t) => t.id !== id);
       })
     )
@@ -60,6 +72,12 @@ export function Templates({ api }: { api: Controls }) {
   }
   return (
     <Stack spacing={2}>
+      <Folders tree={tree} api={api} error={error} />
+      {template && (
+        <Located tree={tree} id={template.id} ids={templates.map((x) => x.id)} manual={false}>
+          {template.title}
+        </Located>
+      )}
       <select
         disabled={status === "pending"}
         aria-label="Шаблон"
@@ -67,11 +85,13 @@ export function Templates({ api }: { api: Controls }) {
         onChange={(e) => open(e.target.value)}
       >
         <option value="">Новый шаблон</option>
-        {api.data.templates.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.title}
-          </option>
-        ))}
+        {(template && !templates.includes(template) ? [template, ...templates] : templates).map(
+          (t) => (
+            <option key={t.id} value={t.id}>
+              {t.title}
+            </option>
+          ),
+        )}
       </select>
       <TextField
         label="Название шаблона"
@@ -98,7 +118,9 @@ export function Templates({ api }: { api: Controls }) {
           onClick={async () => {
             if (
               await api.save((m) => {
-                m.templates.push({ title, text, id: crypto.randomUUID() });
+                const key = crypto.randomUUID();
+                m.templates.push({ title, text, id: key });
+                tree.add(m, key);
               })
             )
               open("");

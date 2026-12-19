@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Changed, type Memory, observeMemory, writeMemory } from "../../../entities/library";
+import {
+  Changed,
+  Conflict,
+  type Memory,
+  observeMemory,
+  writeMemory,
+} from "../../../entities/library";
 
 export function useMemory() {
   const [data, set] = useState<Memory>();
@@ -25,7 +31,8 @@ export function useMemory() {
       await task();
       return true;
     } catch (e) {
-      if (e instanceof Changed)
+      if (e instanceof Conflict) fail(e.message);
+      else if (e instanceof Changed)
         fail("Данные изменились. Проверьте актуальную версию и повторите действие.");
       else {
         console.error("Memory operation failed");

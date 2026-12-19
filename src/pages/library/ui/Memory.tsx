@@ -16,13 +16,17 @@ import {
   type Conversation,
   current,
   emptyBlock,
+  moveBlock,
+  toggleLink,
   toggleVersion,
 } from "../../../entities/library";
 import { entries } from "../model/context";
 import { timeline } from "../model/timeline";
 import { useFeed } from "../model/useFeed";
 import { type Controls, controls, useMemory } from "../model/useMemory";
+import { useTree } from "../model/useTree";
 import { Context } from "./Context";
+import { Folders, Located } from "./Folders";
 import { type Edit, Prompts, Templates } from "./Prompts";
 import { Update } from "./Update";
 
@@ -43,8 +47,14 @@ function Panel({ dialogs, dialog, page, close }: Props & { page: string; close: 
   const { data, error, run, busy } = useMemory();
   const [title, name] = useState("");
   const [id, select] = useState("");
-  const block = data?.blocks.find((b) => b.id === id && !b.deleted);
+  const block = data?.blocks.find((b) => b.id === id && !b.deleted && !b.archived);
   const api = data && controls(data, run);
+  const tree = useTree(api, dialog);
+  const blocks = tree.filter(
+    data?.blocks.filter(
+      (b) => !b.deleted && !b.archived && (b.owner === dialog || b.links.includes(dialog)),
+    ) ?? [],
+  );
   return (
     <Dialog open fullWidth maxWidth="md" onClose={busy ? undefined : close}>
       <DialogTitle>{page}</DialogTitle>
@@ -53,7 +63,7 @@ function Panel({ dialogs, dialog, page, close }: Props & { page: string; close: 
         <fieldset disabled={busy} style={{ border: 0, minWidth: 0 }}>
           {api &&
             (page === "Шаблоны промптов" ? (
-              <Templates api={api} />
+              <Templates api={api} error={error} />
             ) : page === "Сбор контекста" ? (
               <Feed api={api} dialog={dialog} />
             ) : block ? (
@@ -67,6 +77,7 @@ function Panel({ dialogs, dialog, page, close }: Props & { page: string; close: 
               />
             ) : (
               <Stack spacing={2}>
+                <Folders tree={tree} api={api} error={error} />
                 <TextField
                   label="Название блока"
                   value={title}
@@ -76,7 +87,12 @@ function Panel({ dialogs, dialog, page, close }: Props & { page: string; close: 
                   disabled={!title.trim()}
                   onClick={async () => {
                     const b = emptyBlock(dialog, title.trim());
-                    if (await api.save((m) => m.blocks.push(b))) {
+                    if (
+                      await api.save((m) => {
+                        m.blocks.push(b);
+                        tree.add(m, b.id);
+                      })
+                    ) {
                       select(b.id);
                       name("");
                     }
@@ -84,32 +100,27 @@ function Panel({ dialogs, dialog, page, close }: Props & { page: string; close: 
                 >
                   Создать блок
                 </Button>
-                {api.data.blocks
-                  .filter((b) => !b.owner || b.owner === dialog || b.links.includes(dialog))
-                  .map((b) =>
-                    b.deleted ? (
-                      <Button
-                        key={b.id}
-                        onClick={() =>
-                          api.save((m) => {
-                            const item = m.blocks.find((x) => x.id === b.id);
-                            if (item) item.deleted = false;
-                          })
-                        }
-                      >
-                        Восстановить · {b.title}
-                      </Button>
-                    ) : (
+                {blocks.map((b) => (
+                  <Located key={b.id} tree={tree} id={b.id} ids={blocks.map((x) => x.id)}>
+                    <Button onClick={() => select(b.id)}>
+                      {b.owner === dialog
+                        ? dialog
+                          ? "Локальный блок"
+                          : "Общая память"
+                        : "Ярлык · " +
+                          (dialogs.find((d) => d.id === b.owner)?.title ?? "Общая память")}{" "}
+                      · {b.title}
+                    </Button>
+                  </Located>
+                ))}
+                {dialog &&
+                  api.data.blocks
+                    .filter((b) => !b.owner && !b.deleted && !b.links.includes(dialog))
+                    .map((b) => (
                       <Button key={b.id} onClick={() => select(b.id)}>
-                        {!b.owner
-                          ? "Общая память"
-                          : b.owner === dialog
-                            ? "Локальный блок"
-                            : "Ярлык"}{" "}
-                        · {b.title}
+                        Общая память · {b.title}
                       </Button>
-                    ),
-                  )}
+                    ))}
               </Stack>
             ))}
         </fieldset>
@@ -158,11 +169,11 @@ function Editor({
   const origin = b.owner
     ? (dialogs.find((d) => d.id === b.owner)?.title ?? "Нет диалога")
     : "Общая память";
-  const edit: Edit = (change) =>
+  const edit = (change: (item: Block, m: Controls["data"]) => void) =>
     api.save((m) => {
       const item = m.blocks.find((x) => x.id === b.id);
       if (!item) throw new Changed();
-      change(item);
+      change(item, m);
     });
   const available = b.versions.filter((x) => !x.deleted);
   const index = available.findIndex((x) => x.number === number);
@@ -314,10 +325,7 @@ function Editor({
                   value={b.owner}
                   onChange={(e) => {
                     const owner = e.target.value;
-                    edit((d) => {
-                      d.owner = owner;
-                      d.links = d.links.filter((k) => k !== owner);
-                    });
+                    edit((d, m) => moveBlock(m, d, owner));
                   }}
                 >
                   <option value="">Общая память</option>
@@ -329,16 +337,7 @@ function Editor({
                 {dialogs
                   .filter((d) => d.id !== b.owner)
                   .map((d) => (
-                    <Button
-                      key={d.id}
-                      onClick={() =>
-                        edit((item) => {
-                          item.links = item.links.includes(d.id)
-                            ? item.links.filter((k) => k !== d.id)
-                            : [...item.links, d.id];
-                        })
-                      }
-                    >
+                    <Button key={d.id} onClick={() => edit((item, m) => toggleLink(m, item, d.id))}>
                       {b.links.includes(d.id) ? "Удалить ярлык" : "Создать ярлык"} · {d.title}
                     </Button>
                   ))}
@@ -349,6 +348,7 @@ function Editor({
                   if (
                     await edit((d) => {
                       d.deleted = true;
+                      d.removedAt = Date.now();
                     })
                   )
                     back();

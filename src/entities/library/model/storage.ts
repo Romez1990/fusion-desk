@@ -1,5 +1,6 @@
 import Dexie, { liveQuery, type Table } from "dexie";
 import { key, type Message, messages, type Source } from "../../../shared/lib/chat";
+import { archive, arrange, purge, recover, transfer } from "./catalog";
 import { mergeHistory } from "./history";
 import { Changed, type Memory } from "./memory";
 import { type Action, change, validateLocal } from "./messages";
@@ -22,9 +23,15 @@ export async function load() {
   return rows;
 }
 
-export async function create(title: string) {
+export async function create(title: string, folder = "") {
   const row = { id: crypto.randomUUID(), title };
-  await conversations.add(row);
+  if (!title.trim()) throw new Changed();
+  if (folder)
+    await db.transaction("rw", conversations, memory, async () => {
+      await transactMemory((m) => arrange(m, "dialogs", row.id, folder));
+      await conversations.add(row);
+    });
+  else await conversations.add(row);
   return row;
 }
 
@@ -44,6 +51,8 @@ const memory: Table<Memory, number> = db.table("memory");
 export type FailedTitle = { id: string; title: string; time: number };
 db.version(4).stores({ failedTitles: "id" });
 const failedTitles: Table<FailedTitle, string> = db.table("failedTitles");
+db.version(5).stores({ archives: "id" });
+const archives: Table<{ id: string; rows: Chat[] }, string> = db.table("archives");
 export const observeTitles = liveQuery(() => failedTitles.toArray());
 export async function rename(id: string, title: string, expectedTime?: number) {
   try {
@@ -83,10 +92,13 @@ function transactMemory(change: (draft: Memory) => void) {
   return db.transaction("rw", memory, async () => {
     const draft = await readMemory();
     change(draft);
-    await memory.delete(draft.revision);
-    draft.revision++;
-    await memory.add(draft);
+    await storeMemory(draft);
   });
+}
+async function storeMemory(draft: Memory) {
+  await memory.delete(draft.revision);
+  draft.revision++;
+  await memory.add(draft);
 }
 
 export const observeChats = liveQuery(() => chats.toArray());
@@ -191,5 +203,61 @@ export async function save(
     if (!current()) throw new Error("Writer changed");
     await chats.put(chat);
     return chat;
+  });
+}
+export function moveChat(source: Chat, to: string) {
+  return db.transaction("rw", conversations, chats, async () => {
+    const chat = await find(source);
+    if (!chat || !(await conversations.get(to))) throw new Changed();
+    await chats.put(transfer(chat, source.conversation, to));
+  });
+}
+export function discard(dialog: string, source?: string) {
+  return db.transaction("rw", [conversations, chats, memory, archives, failedTitles], async () => {
+    const row = await conversations.get(dialog);
+    if (!row || (!source && (await failedTitles.get(dialog)))) throw new Changed();
+    const rows = source
+      ? [await chats.get(source)].filter((x): x is Chat => !!x)
+      : await feed(dialog);
+    const m = await readMemory();
+    const id = archive(m, row, rows, !!source);
+    await archives.add({ id, rows });
+    await chats.bulkDelete(rows.map((x) => x.id));
+    if (!source) await conversations.delete(dialog);
+    await storeMemory(m);
+  });
+}
+export function restore(id: string) {
+  return db.transaction("rw", [conversations, chats, memory, archives], async () => {
+    const m = await readMemory();
+    const saved = await archives.get(id);
+    const rows = saved?.rows ?? [];
+    const item = recover(
+      m,
+      id,
+      await load(),
+      rows,
+      new Set(await chats.toCollection().primaryKeys()),
+      Date.now(),
+    );
+    if ((item.kind === "Диалог" || item.kind === "Источник") && !saved) throw new Changed();
+    if (item.kind === "Диалог") await conversations.add(item.dialog);
+    for (const row of rows) {
+      validate(row);
+      delete row.unfinished;
+      delete row.failedAt;
+    }
+    await chats.bulkAdd(rows);
+    await archives.delete(id);
+    await storeMemory(m);
+  });
+}
+export function cleanup() {
+  return db.transaction("rw", memory, archives, async () => {
+    const m = await readMemory();
+    const before = JSON.stringify(m);
+    const ids = purge(m, Date.now());
+    if (ids.length) await archives.bulkDelete(ids);
+    if (before !== JSON.stringify(m)) await storeMemory(m);
   });
 }

@@ -1,3 +1,4 @@
+import type { Catalog } from "./catalog";
 export type Used = { key: string; hash: string };
 export type Version = {
   number: number;
@@ -6,6 +7,7 @@ export type Version = {
   used: Used[];
   dialog?: string;
   deleted?: boolean;
+  removedAt?: number;
 };
 export type ActionName = "Контекст" | "Копирование" | "Обновление" | "Часть" | "Объединение";
 export type Prompt = { id: string; action: ActionName; template?: string; local?: string };
@@ -30,9 +32,12 @@ export type Block = {
   versions: Version[];
   prompts: Prompt[];
   deleted?: boolean;
+  removedAt?: number;
   job?: Job;
+  archived?: boolean;
+  highest?: number;
 };
-export type Memory = {
+export type Memory = Catalog & {
   revision: number;
   blocks: Block[];
   templates: { id: string; title: string; text: string }[];
@@ -48,7 +53,7 @@ export function applyVersion(block: Block, base: number, text: string, date: num
   if (current(block).number !== base || (job && (job !== block.job || job.base !== base)))
     throw new Changed();
   block.versions.unshift({
-    number: (block.versions[0]?.number ?? 0) + 1,
+    number: Math.max(block.highest ?? 0, block.versions[0]?.number ?? 0) + 1,
     text,
     date,
     used: job?.used ?? [],
@@ -60,7 +65,10 @@ export function toggleVersion(block: Block, number: number) {
   const item = block.versions.find((v) => v.number === number);
   if (!item || (!item.deleted && block.versions.filter((v) => !v.deleted).length === 1))
     throw new Changed();
+  if (item.deleted && item.removedAt !== undefined && Date.now() - item.removedAt >= retention)
+    throw new Changed();
   item.deleted = !item.deleted;
+  item.removedAt = item.deleted ? Date.now() : undefined;
 }
 export function emptyBlock(owner: string, title: string): Block {
   return {
@@ -72,3 +80,4 @@ export function emptyBlock(owner: string, title: string): Block {
     prompts: [],
   };
 }
+export const retention = 90 * 86400000;

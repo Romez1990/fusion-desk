@@ -28,12 +28,12 @@ export function useLibrary() {
     });
     return () => subscription.unsubscribe();
   }, [unavailable]);
-  async function add() {
+  async function add(folder: string) {
     if (busy.current || !draft.trim()) return;
     busy.current = true;
     setCreating("pending");
     try {
-      await create(draft);
+      await create(draft, folder);
 
       setDraft("");
       setCreating("saved");
