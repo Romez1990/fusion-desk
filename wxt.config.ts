@@ -1,18 +1,35 @@
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "wxt";
+
+const chromeProfile = resolve(".chrome-profile");
+mkdirSync(chromeProfile, { recursive: true });
 
 export default defineConfig({
   srcDir: "src",
   entrypointsDir: "app/entrypoints",
   modules: ["@wxt-dev/module-react"],
-  manifest: ({ mode }) => ({
+  hooks: {
+    // Keep library dependencies out of the production popup.
+    "entrypoints:grouped": ({ config }, groups) => {
+      if (config.mode !== "production") return;
+      for (const group of groups) {
+        if (!Array.isArray(group) || group.length < 2) continue;
+        const index = group.findIndex((entry) => entry.type === "popup");
+        if (index < 0) continue;
+        groups.push(group.splice(index, 1));
+        break;
+      }
+    },
+  },
+  dev: { server: { host: "127.0.0.1" } },
+  manifest: {
     name: "Fusion Desk",
-    ...(mode === "development" && {
-      key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzvrqP/z+Noz6fRf4f7s608m5EHPvIjBD+FxwgYd2rqMpbwLtDTOCuPgE/TgC3twaJou+mfmQpuSI7e4quXgJOQ206iCqTRWRv3lJ8fFWk8q+ITUxtFe/cFnjcxPe/8FQvf8dVgRMXi7+O6CGhEtVSgzovqnlWDXxqHAbveeZ79uxNQOgPVCkMkB8oQyT1r06wuW9EG+4OZEw3Qb5uCH28/PGuVwFUTRAvThpMYQWOiXHx7Ak0qjX/Mgb7L5Nk9qFUxy7DkbDnwFgGJERg/7rmHssSNk5e4OkoCnblHqB53yIRpOVylR9qDDNvAxovWX4thPw29ow7AamOB+Qdb0NrwIDAQAB",
-    }),
-  }),
+    description: "Объединяет переписку из разных сервисов в локальной библиотеке.",
+    key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzvrqP/z+Noz6fRf4f7s608m5EHPvIjBD+FxwgYd2rqMpbwLtDTOCuPgE/TgC3twaJou+mfmQpuSI7e4quXgJOQ206iCqTRWRv3lJ8fFWk8q+ITUxtFe/cFnjcxPe/8FQvf8dVgRMXi7+O6CGhEtVSgzovqnlWDXxqHAbveeZ79uxNQOgPVCkMkB8oQyT1r06wuW9EG+4OZEw3Qb5uCH28/PGuVwFUTRAvThpMYQWOiXHx7Ak0qjX/Mgb7L5Nk9qFUxy7DkbDnwFgGJERg/7rmHssSNk5e4OkoCnblHqB53yIRpOVylR9qDDNvAxovWX4thPw29ow7AamOB+Qdb0NrwIDAQAB",
+  },
   webExt: {
-    chromiumProfile: resolve(".chrome-profile"),
+    chromiumProfile: chromeProfile,
     keepProfileChanges: true,
   },
 });
