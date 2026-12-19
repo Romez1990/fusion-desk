@@ -1,5 +1,10 @@
 export type Source = { service: "Claude" | "Grok"; account: string; chat: string; org: string };
 export type Message = {
+  edit?: { base: string; text: string };
+  hidden?: boolean;
+  marks?: [number, number][];
+  missing?: boolean;
+  kept?: boolean;
   id: string;
   author: "user" | "assistant";
   text: string;

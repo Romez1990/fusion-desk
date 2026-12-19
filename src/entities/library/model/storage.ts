@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { key, type Message, messages, type Source } from "../../../shared/lib/chat";
 import { mergeHistory } from "./history";
+import { type Action, change, validateLocal } from "./messages";
 
 export type Conversation = { id: string; title: string };
 
@@ -75,7 +76,29 @@ function validate(chat: Chat) {
     !Number.isFinite(chat.updated)
   )
     throw new Error("Invalid chat");
-  chat.rows = messages(chat.rows);
+  const stored = new Map(chat.rows.map((row) => [row.id, row]));
+  chat.rows = messages(chat.rows).map((row) => {
+    const saved = stored.get(row.id);
+    if (!saved) throw new Error("Missing message");
+    validateLocal(saved);
+    return { ...saved, ...row };
+  });
+}
+export function updateMessage(id: string, expected: Message, action: Action) {
+  return db.transaction("rw", chats, async () => {
+    const chat = await chats.get(id);
+    if (!chat) throw new Error("Missing chat");
+    validate(chat);
+    const row = chat.rows.find((item) => item.id === expected.id);
+    if (!row || JSON.stringify(row) !== JSON.stringify(expected))
+      throw new Error("Message changed");
+    if (action === "remove") chat.rows = chat.rows.filter((item) => item !== row);
+    else {
+      change(row, action);
+      validateLocal(row);
+    }
+    await chats.put(chat);
+  });
 }
 export async function feed(conversation: string) {
   const result = await chats.where("conversation").equals(conversation).toArray();

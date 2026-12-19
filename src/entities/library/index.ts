@@ -1,3 +1,4 @@
+export { type Action, content, mark, marks, parts, relocate, working } from "./model/messages";
 export {
   beginRead,
   type Chat,
@@ -10,4 +11,5 @@ export {
   pause,
   rename,
   save,
+  updateMessage,
 } from "./model/storage";

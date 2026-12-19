@@ -18,11 +18,12 @@ import {
   Typography,
 } from "@mui/material";
 import { useRef, useState } from "react";
-import type { Conversation } from "../../../entities/library";
+import { type Conversation, working } from "../../../entities/library";
 import { Busy } from "../../../shared/ui/Busy";
 import { timeline } from "../model/timeline";
 import { useFeed } from "../model/useFeed";
 import { useLibrary, useTitle } from "../model/useLibrary";
+import { Messages } from "./Messages";
 
 type RowProps = { row: Conversation; markError: (id: string, failed: boolean) => void };
 
@@ -198,7 +199,11 @@ function Row({ row, markError }: RowProps) {
               return (
                 <Stack key={chat.id} sx={{ overflowWrap: "anywhere", alignItems: "start" }}>
                   <Typography>
-                    {chat.rows[0]?.text.slice(0, 80)} · {chat.chat}
+                    {chat.rows
+                      .map(working)
+                      .find((text) => text.trim())
+                      ?.slice(0, 80)}{" "}
+                    · {chat.chat}
                   </Typography>
                   <Typography variant="body2">
                     {new Date(chat.updated).toLocaleString("ru-RU")} ·{" "}
@@ -238,39 +243,7 @@ function Row({ row, markError }: RowProps) {
             В истории {chat.service} есть пропуск.
           </Alert>
         ))}
-      <Stack spacing={2} sx={{ mt: 2 }}>
-        {timeline(feed.rows ?? []).map(({ chat, message, time }) => (
-          <div key={chat.id + message.id}>
-            <Typography variant="subtitle2" color="primary">
-              {message.author === "user" ? "Вы" : "Ассистент"} · {chat.service} · {chat.chat}
-              {time !== undefined && (
-                <span
-                  title={
-                    message.exact === undefined
-                      ? "Расчётное время по соседним репликам или первому наблюдению"
-                      : undefined
-                  }
-                >
-                  {" "}
-                  · {message.exact === undefined && "≈"}
-                  {new Date(time).toLocaleString("ru-RU")}
-                </span>
-              )}
-              {message.status &&
-                " · " +
-                  {
-                    generating: "Генерируется",
-                    complete: "Завершён",
-                    interrupted: "Прерван",
-                    error: "Ошибка",
-                  }[message.status]}
-            </Typography>
-            <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-              {message.text}
-            </Typography>
-          </div>
-        ))}
-      </Stack>
+      <Messages rows={timeline(feed.rows ?? [])} />
       {editor.status === "failed" && (
         <Alert severity="error" action={<Button onClick={editor.retry}>Повторить</Button>}>
           Не удалось записать название. Повторите запись.

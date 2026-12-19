@@ -1,8 +1,31 @@
 import type { Message } from "../../../shared/lib/chat";
+import { reconcile } from "./messages";
 
 const minute = 60_000;
 
 export function mergeHistory(previous: Message[], incoming: Message[], now: number) {
+  // Only an explicit replacement child confirms a branch switch in partial history.
+  const children = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { parent } of incoming) {
+    if (!parent) continue;
+    if (children.has(parent)) ambiguous.add(parent);
+    children.add(parent);
+  }
+  const present = new Set(incoming.map((row) => row.id));
+  const obsolete = new Set<string>();
+  previous = previous.flatMap((row) => {
+    if (
+      !row.parent ||
+      present.has(row.id) ||
+      (!obsolete.has(row.parent) &&
+        (!present.has(row.parent) || ambiguous.has(row.parent) || !children.has(row.parent)))
+    )
+      return [row];
+    obsolete.add(row.id);
+    if (row.kept) return [row];
+    return row.edit ? [{ ...row, missing: true }] : [];
+  });
   const known = new Map(previous.map((row) => [row.id, row]));
   const rows: Message[] = [];
   let cursor = 0;
@@ -19,7 +42,7 @@ export function mergeHistory(previous: Message[], incoming: Message[], now: numb
     }
     if (cursor === previous.length) throw new Error("Conflicting history order");
     cursor++;
-    rows.push(...pending, { ...old, ...row });
+    rows.push(...pending, reconcile(old, row));
     pending = [];
   }
   rows.push(...previous.slice(cursor).map((row) => ({ ...row })));
