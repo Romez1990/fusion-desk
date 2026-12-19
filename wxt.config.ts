@@ -24,6 +24,12 @@ export default defineConfig({
   },
   dev: { server: { host: "127.0.0.1" } },
   manifest: {
+    host_permissions: [
+      "https://claude.ai/*",
+      "https://grok.com/*",
+      "https://chatgpt.com/*",
+      "https://gemini.google.com/*",
+    ],
     name: "Fusion Desk",
     description: "Объединяет переписку из разных сервисов в локальной библиотеке.",
     key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzvrqP/z+Noz6fRf4f7s608m5EHPvIjBD+FxwgYd2rqMpbwLtDTOCuPgE/TgC3twaJou+mfmQpuSI7e4quXgJOQ206iCqTRWRv3lJ8fFWk8q+ITUxtFe/cFnjcxPe/8FQvf8dVgRMXi7+O6CGhEtVSgzovqnlWDXxqHAbveeZ79uxNQOgPVCkMkB8oQyT1r06wuW9EG+4OZEw3Qb5uCH28/PGuVwFUTRAvThpMYQWOiXHx7Ak0qjX/Mgb7L5Nk9qFUxy7DkbDnwFgGJERg/7rmHssSNk5e4OkoCnblHqB53yIRpOVylR9qDDNvAxovWX4thPw29ow7AamOB+Qdb0NrwIDAQAB",

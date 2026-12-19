@@ -11,7 +11,7 @@ export function Connection() {
     ) : (
       <Stack spacing={1}>
         <Typography>
-          Откройте сохранённый чат Claude или Grok и проверьте вход в аккаунт.
+          Откройте сохранённый чат Claude, Grok, Gemini или ChatGPT и проверьте вход в аккаунт.
         </Typography>
         <Button onClick={() => location.reload()}>Повторить проверку</Button>
       </Stack>

@@ -1,4 +1,16 @@
-export type Source = { service: "Claude" | "Grok"; account: string; chat: string; org: string };
+export const services = ["Claude", "Grok", "Gemini", "ChatGPT"] as const;
+export const chatLinks = {
+  Claude: "https://claude.ai/chat/",
+  Grok: "https://grok.com/c/",
+  Gemini: "https://gemini.google.com/app/",
+  ChatGPT: "https://chatgpt.com/c/",
+};
+export type Source = {
+  service: (typeof services)[number];
+  account: string;
+  chat: string;
+  org: string;
+};
 export type Message = {
   edit?: { base: string; text: string };
   hidden?: boolean;

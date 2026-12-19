@@ -7,12 +7,26 @@ import {
   record,
   type Source,
 } from "../../../shared/lib/chat";
+import { branch, geminiAccount, geminiRows } from "./additional";
 
 // Bound stalled reads so a later observation can retry.
 const requestTimeout = 15_000;
 
 export function route(href: string, cookies: string) {
   const url = new URL(href);
+  const gemini = url.origin === "https://gemini.google.com";
+  if (gemini || url.origin === "https://chatgpt.com") {
+    const chat = (
+      gemini ? /^\/(?:u\/\d+\/)?app\/([\w-]+)\/?$/ : /^\/(?:g\/[\w-]+\/)?c\/([\w-]+)\/?$/
+    ).exec(url.pathname)?.[1];
+    if (!chat) return;
+    return {
+      chat,
+      claude: false,
+      identity: url.pathname,
+      service: gemini ? ("Gemini" as const) : ("ChatGPT" as const),
+    };
+  }
   const cookie = (name: string) =>
     cookies
       .split(/;\s*/)
@@ -30,6 +44,14 @@ export async function identify(): Promise<Source> {
   const current = route(location.href, document.cookie);
   if (!current || document.hidden) throw new Error("Unavailable chat");
   const { chat, identity, claude } = current;
+  if (current.service) {
+    const account =
+      current.service === "Gemini"
+        ? await geminiAccount(document)
+        : identifier(record((await request("/api/auth/session")).user).id);
+    if (document.hidden || location.pathname !== identity) throw new Error("Navigation");
+    return { service: current.service, chat, account, org: "" };
+  }
   if (!claude) return { service: "Grok", account: identity, chat, org: "" };
   const profile = await request("/api/account");
   const account = identifier(profile.uuid);
@@ -39,17 +61,22 @@ export async function identify(): Promise<Source> {
   return { service: "Claude", account, org: identity, chat };
 }
 
-async function request(path: string, body?: unknown) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(requestTimeout),
-    headers: path.startsWith("/rest/")
-      ? { "x-xai-request-id": crypto.randomUUID(), "Content-Type": "application/json" }
-      : {},
-    method: body ? "POST" : "GET",
-    body: JSON.stringify(body),
-  });
+async function request(path: string, body?: unknown, token?: string) {
+  const response = await fetch(
+    token || path === "/api/auth/session" ? new URL(path, "https://chatgpt.com") : path,
+    {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(requestTimeout),
+      headers: token
+        ? { Authorization: `Bearer ${token}` }
+        : path.startsWith("/rest/")
+          ? { "x-xai-request-id": crypto.randomUUID(), "Content-Type": "application/json" }
+          : {},
+      method: body ? "POST" : "GET",
+      body: JSON.stringify(body),
+    },
+  );
   if (!response.ok) throw new Error("Chat read failed");
   return record(await response.json());
 }
@@ -60,6 +87,25 @@ export async function readChat(
   current = () => true,
   known: string[] = [],
 ) {
+  if (source.service === "Gemini") return geminiRows(document, source.chat);
+  if (source.service === "ChatGPT") {
+    const session = await request("/api/auth/session");
+    if (
+      record(session.user).id !== source.account ||
+      typeof session.accessToken !== "string" ||
+      !current() ||
+      location.origin !== "https://chatgpt.com"
+    )
+      throw new Error("Source changed");
+    return branch(
+      await request(
+        `/backend-api/conversation/${identifier(source.chat)}`,
+        undefined,
+        session.accessToken,
+      ),
+      source.chat,
+    );
+  }
   if (source.service === "Claude") {
     const data = await request(
       `/api/organizations/${source.org}/chat_conversations/${source.chat}?tree=False&rendering_mode=messages`,

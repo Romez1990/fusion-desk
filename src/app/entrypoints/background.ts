@@ -1,9 +1,11 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
-import { beginRead, find, linked, save } from "../../entities/library";
+import { beginRead, failRead, find, linked, save } from "../../entities/library";
 import { watcher } from "../../features/sync";
+import { subscribeIssues } from "../issues";
 
 const sync = watcher({
+  failed: failRead,
   linked: async (chat) => Boolean(await linked(chat)),
   find: async (source) => Boolean(await find(source)),
   inspect: (tab) => browser.tabs.sendMessage(tab, { kind: "inspect" }),
@@ -16,6 +18,12 @@ const sync = watcher({
   now: Date.now,
 });
 export default defineBackground(() => {
+  void failRead().catch(() => console.error("Read recovery failed"));
+  subscribeIssues((issues) => {
+    void browser.action
+      .setBadgeText({ text: issues.length ? String(issues.length) : "" })
+      .catch(() => console.error("Badge update failed"));
+  });
   browser.tabs.onRemoved.addListener((tab) => sync.release(tab));
   browser.runtime.onMessage.addListener((request, sender, reply) => {
     const tab = sender.tab?.id;

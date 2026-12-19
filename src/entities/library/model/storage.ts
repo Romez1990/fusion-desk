@@ -28,10 +28,6 @@ export async function create(title: string) {
   return row;
 }
 
-export async function rename(id: string, title: string) {
-  if (!(await conversations.update(id, { title }))) throw new Error("Missing conversation");
-}
-
 export type Chat = Source & {
   id: string;
   conversation: string;
@@ -40,10 +36,28 @@ export type Chat = Source & {
   gap?: boolean;
   pausedUntil?: number;
   unfinished?: boolean;
+  failedAt?: number;
 };
 const chats: Table<Chat, string> = db.table("chats");
 db.version(3).stores({ memory: "revision" });
 const memory: Table<Memory, number> = db.table("memory");
+export type FailedTitle = { id: string; title: string; time: number };
+db.version(4).stores({ failedTitles: "id" });
+const failedTitles: Table<FailedTitle, string> = db.table("failedTitles");
+export const observeTitles = liveQuery(() => failedTitles.toArray());
+export async function rename(id: string, title: string, expectedTime?: number) {
+  try {
+    await db.transaction("rw", conversations, failedTitles, async () => {
+      if (expectedTime !== undefined && (await failedTitles.get(id))?.time !== expectedTime) return;
+      if (!(await conversations.update(id, { title }))) throw new Error("Missing conversation");
+      await failedTitles.delete(id);
+    });
+  } catch (error) {
+    if (expectedTime === undefined) await failedTitles.put({ id, title, time: Date.now() });
+    throw error;
+  }
+}
+
 async function readMemory(): Promise<Memory> {
   return (
     (await memory.toCollection().first()) ?? { revision: 0, blocks: [], templates: [], orders: {} }
@@ -75,6 +89,14 @@ function transactMemory(change: (draft: Memory) => void) {
   });
 }
 
+export const observeChats = liveQuery(() => chats.toArray());
+export function failRead(source?: Source) {
+  return db.transaction("rw", chats, async () => {
+    const rows = source ? [await find(source)] : await chats.toArray();
+    for (const chat of rows)
+      if (chat?.unfinished) await chats.update(chat.id, { failedAt: Date.now() });
+  });
+}
 export function linked(chat: string) {
   return chats.where("chat").equals(chat).count();
 }
@@ -83,7 +105,7 @@ export async function pause(source: Source, paused: boolean) {
   if (
     !(await chats.update(key(source), {
       pausedUntil: paused ? Date.now() + hour : 0,
-      unfinished: false,
+      ...(paused ? { unfinished: false, failedAt: undefined } : {}),
     }))
   )
     throw new Error("Missing chat");

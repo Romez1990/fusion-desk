@@ -2,6 +2,7 @@ import { key, type Source } from "../../../shared/lib/chat";
 import { writers } from "./session";
 
 type Dependencies = {
+  failed?: (source: Source) => Promise<void>;
   linked: (chat: string) => Promise<boolean>;
   find: (source: Source) => Promise<boolean>;
   inspect: (tab: number) => Promise<Source | null>;
@@ -36,9 +37,15 @@ export function watcher(api: Dependencies) {
       const id = key(source);
       if (!active() || !leases.claim(tab, id, api.now())) return false;
       const current = () => active() && leases.owns(tab, id);
-      const rows = await api.read(tab, source);
-      if (!rows || !current()) return false;
-      await api.write(source, rows, current);
+      let written = false;
+      try {
+        const rows = await api.read(tab, source);
+        if (!rows || !current()) return false;
+        await api.write(source, rows, current);
+        written = true;
+      } finally {
+        if (!written) await api.failed?.(source);
+      }
       return true;
     } finally {
       if (active()) pending.delete(tab);

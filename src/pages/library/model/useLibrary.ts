@@ -87,6 +87,12 @@ export function useTitle(row: Conversation, markError: (id: string, failed: bool
     ),
   );
 
+  useEffect(() => {
+    if (status === "failed" && title === row.title) {
+      setStatus("saved");
+      markError(row.id, false);
+    } else if (!editing && status === "saved") setTitle(row.title);
+  }, [status, title, row.title, row.id, editing, markError]);
   function change(value: string) {
     setTitle(value);
     if (value.trim()) queue.submit(value);

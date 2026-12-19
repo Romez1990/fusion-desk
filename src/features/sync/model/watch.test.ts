@@ -10,7 +10,9 @@ function setup() {
   const saved = new Map<string, unknown>();
   const inspect = vi.fn(async (_tab: number): Promise<Source | null> => a);
   const read = vi.fn(async (tab: number) => `Marker ${tab}`);
+  const failed = vi.fn(async (_source: Source) => {});
   const sync = watcher({
+    failed,
     linked: async (chat) => chat === a.chat,
     find: async (source) => connected.has(key(source)),
     inspect,
@@ -20,7 +22,7 @@ function setup() {
     },
     now: () => 0,
   });
-  return { sync, saved, inspect, read, connected };
+  return { failed, sync, saved, inspect, read, connected };
 }
 
 it("integration: never reads messages from an unlinked chat or account", async () => {
@@ -80,4 +82,13 @@ it("integration: cancels pending identification when a tab navigates away and ba
   await first;
   expect(read).toHaveBeenCalledTimes(1);
   expect(saved.get(key(a))).toBe("Marker 1");
+});
+
+it("integration: reports a failed read only for the confirmed source", async () => {
+  const { sync, read, failed } = setup();
+  read.mockRejectedValueOnce(new Error("Failed"));
+  await expect(sync.watch(1, a.chat, true)).rejects.toThrow("Failed");
+  expect(failed).toHaveBeenCalledWith(a);
+  await sync.watch(1, a.chat, true);
+  expect(failed).toHaveBeenCalledTimes(1);
 });

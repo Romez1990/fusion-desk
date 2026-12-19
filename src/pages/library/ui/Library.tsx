@@ -17,8 +17,9 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Conversation, working } from "../../../entities/library";
+import { chatLinks, services } from "../../../shared/lib/chat";
 import { Busy } from "../../../shared/ui/Busy";
 import { timeline } from "../model/timeline";
 import { useFeed } from "../model/useFeed";
@@ -150,10 +151,13 @@ function Row({ dialogs, row, markError }: RowProps) {
   const feed = useFeed(row.id);
   const editor = useTitle(row, markError);
   const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (location.hash === `#${row.id}`) document.getElementById(row.id)?.scrollIntoView();
+  }, [row.id]);
   const action = editor.editing ? "Готово" : "Отредактировать";
   const blocked = editor.status !== "saved" || !editor.title.trim();
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
+    <Paper id={row.id} variant="outlined" sx={{ p: 2 }}>
       <Stack direction="row" sx={{ alignItems: "center" }} spacing={1}>
         {editor.editing ? (
           <TitleField value={editor.title} change={editor.change} />
@@ -191,7 +195,7 @@ function Row({ dialogs, row, markError }: RowProps) {
       {feed.pauseFailed && (
         <Alert severity="error">Не удалось изменить состояние синхронизации.</Alert>
       )}
-      {(["Claude", "Grok"] as const).map((service) => {
+      {services.map((service) => {
         const chats = feed.rows?.filter((chat) => chat.service === service);
         if (!chats?.length) return null;
         return (
@@ -201,7 +205,7 @@ function Row({ dialogs, row, markError }: RowProps) {
             </summary>
             {chats.map((chat) => {
               const paused = (chat.pausedUntil ?? 0) > Date.now();
-              const url = service === "Claude" ? "https://claude.ai/chat/" : "https://grok.com/c/";
+              const url = chatLinks[service];
               return (
                 <Stack key={chat.id} sx={{ overflowWrap: "anywhere", alignItems: "start" }}>
                   <Typography>

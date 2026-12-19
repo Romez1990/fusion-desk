@@ -1,3 +1,4 @@
+import { Panel } from "./Panel";
 import "@fontsource/roboto/400.css";
 import "@fontsource/roboto/500.css";
 import "@fontsource/roboto/700.css";
@@ -39,6 +40,7 @@ function Theme({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <Panel />
       {children}
     </ThemeProvider>
   );

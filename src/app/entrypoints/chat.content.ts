@@ -7,7 +7,12 @@ import { key, type Source } from "../../shared/lib/chat";
 const heartbeat = 3000;
 
 export default defineContentScript({
-  matches: ["https://claude.ai/*", "https://grok.com/*"],
+  matches: [
+    "https://claude.ai/*",
+    "https://grok.com/*",
+    "https://gemini.google.com/*",
+    "https://chatgpt.com/*",
+  ],
   main(ctx) {
     let revision = 0;
     let dirty = true;
