@@ -1,4 +1,5 @@
 export {
+  beginRead,
   type Chat,
   type Conversation,
   create,
@@ -6,6 +7,7 @@ export {
   find,
   linked,
   load,
+  pause,
   rename,
   save,
 } from "./model/storage";

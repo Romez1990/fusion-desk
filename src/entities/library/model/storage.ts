@@ -1,5 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { key, type Message, messages, type Source } from "../../../shared/lib/chat";
+import { mergeHistory } from "./history";
 
 export type Conversation = { id: string; title: string };
 
@@ -29,11 +30,38 @@ export async function rename(id: string, title: string) {
   if (!(await conversations.update(id, { title }))) throw new Error("Missing conversation");
 }
 
-export type Chat = Source & { id: string; conversation: string; updated: number; rows: Message[] };
+export type Chat = Source & {
+  id: string;
+  conversation: string;
+  updated: number;
+  rows: Message[];
+  gap?: boolean;
+  pausedUntil?: number;
+  unfinished?: boolean;
+};
 const chats: Table<Chat, string> = db.table("chats");
 
 export function linked(chat: string) {
   return chats.where("chat").equals(chat).count();
+}
+export async function pause(source: Source, paused: boolean) {
+  const hour = 3600000;
+  if (
+    !(await chats.update(key(source), {
+      pausedUntil: paused ? Date.now() + hour : 0,
+      unfinished: false,
+    }))
+  )
+    throw new Error("Missing chat");
+}
+
+export function beginRead(source: Source) {
+  return db.transaction("rw", chats, async () => {
+    const chat = await find(source);
+    if (!chat || (chat.pausedUntil ?? 0) > Date.now()) return false;
+    await chats.update(chat.id, { unfinished: true });
+    return true;
+  });
 }
 export async function find(source: Source) {
   const chat = await chats.get(key(source));
@@ -47,7 +75,7 @@ function validate(chat: Chat) {
     !Number.isFinite(chat.updated)
   )
     throw new Error("Invalid chat");
-  messages(chat.rows);
+  chat.rows = messages(chat.rows);
 }
 export async function feed(conversation: string) {
   const result = await chats.where("conversation").equals(conversation).toArray();
@@ -64,6 +92,7 @@ export async function save(
   const rows = messages(input);
   return db.transaction("rw", conversations, chats, async () => {
     const existing = await find(source);
+    if ((existing?.pausedUntil ?? 0) > Date.now()) throw new Error("Paused");
     if (existing && target) throw new Error("Already connected");
     if (!existing && !target) throw new Error("Disconnected");
     let conversation = existing?.conversation || target?.conversation;
@@ -72,14 +101,16 @@ export async function save(
       if (!title) throw new Error("Missing title");
       conversation = (await create(title)).id;
     } else if (!(await conversations.get(conversation))) throw new Error("Missing conversation");
-    const merged = new Map(existing?.rows.map((row) => [row.id, row]));
-    for (const row of rows) merged.set(row.id, row);
+    const updated = Date.now();
+    const previous = existing?.rows ?? [];
     const chat = {
       ...source,
       id: key(source),
       conversation,
-      updated: Date.now(),
-      rows: [...merged.values()],
+      updated,
+      ...(source.service === "Claude"
+        ? mergeHistory(previous, rows, updated)
+        : { rows: [...new Map([...previous, ...rows].map((row) => [row.id, row])).values()] }),
     };
     if (!current()) throw new Error("Writer changed");
     await chats.put(chat);

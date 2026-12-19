@@ -185,20 +185,61 @@ function Row({ row, markError }: RowProps) {
           Не удалось загрузить переписку.
         </Alert>
       )}
-      {feed.rows?.map((chat) => (
-        <Stack key={chat.id} spacing={2} sx={{ mt: 2 }}>
-          {chat.rows.map((message) => (
-            <div key={message.id}>
+      {feed.rows
+        ?.filter((chat) => chat.gap)
+        .map((chat) => (
+          <Alert severity="warning" key={chat.id}>
+            В истории {chat.service} есть пропуск.
+          </Alert>
+        ))}
+      <Stack spacing={2} sx={{ mt: 2 }}>
+        {feed.rows
+          ?.flatMap((chat) =>
+            chat.rows.map((message) => ({
+              chat,
+              message,
+              time: message.exact ?? message.estimated,
+            })),
+          )
+          .sort(
+            (a, b) =>
+              (a.time ?? Infinity) - (b.time ?? Infinity) ||
+              (a.message.exact !== undefined && b.message.exact !== undefined
+                ? a.message.id.localeCompare(b.message.id)
+                : 0),
+          )
+          .map(({ chat, message, time }) => (
+            <div key={chat.id + message.id}>
               <Typography variant="subtitle2" color="primary">
                 {message.author === "user" ? "Вы" : "Ассистент"} · {chat.service}
+                {time !== undefined && (
+                  <span
+                    title={
+                      message.exact === undefined
+                        ? "Расчётное время по соседним репликам или первому наблюдению"
+                        : undefined
+                    }
+                  >
+                    {" "}
+                    · {message.exact === undefined && "≈"}
+                    {new Date(time).toLocaleString("ru-RU")}
+                  </span>
+                )}
+                {message.status &&
+                  " · " +
+                    {
+                      generating: "Генерируется",
+                      complete: "Завершён",
+                      interrupted: "Прерван",
+                      error: "Ошибка",
+                    }[message.status]}
               </Typography>
               <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {message.text}
               </Typography>
             </div>
           ))}
-        </Stack>
-      ))}
+      </Stack>
       {editor.status === "failed" && (
         <Alert severity="error" action={<Button onClick={editor.retry}>Повторить</Button>}>
           Не удалось записать название. Повторите запись.

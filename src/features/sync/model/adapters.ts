@@ -63,11 +63,28 @@ export async function readChat(source: Source) {
               .map((block) => block.text)
               .join("\n")
           : "";
-        return message(
+        const result = message(
           row.uuid,
           row.sender === "human" ? "user" : row.sender,
           text || row.text || "",
         );
+        if (typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at)))
+          result.exact = Date.parse(row.created_at);
+        if (
+          row.parent_message_uuid &&
+          row.parent_message_uuid !== "00000000-0000-4000-8000-000000000000" &&
+          row.parent_message_uuid !== "00000000-0000-0000-0000-000000000000"
+        )
+          result.parent = identifier(row.parent_message_uuid);
+        if (result.author === "assistant") {
+          if (row.stop_reason === "end_turn" || row.stop_reason === "stop_sequence")
+            result.status = "complete";
+          else if (row.stop_reason === "cancelled" || row.stop_reason === "max_tokens")
+            result.status = "interrupted";
+          else if (row.stop_reason === "error") result.status = "error";
+          else if (row.is_streaming === true) result.status = "generating";
+        }
+        return result;
       }),
     );
   }

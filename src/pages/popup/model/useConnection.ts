@@ -1,7 +1,9 @@
+import { liveQuery } from "dexie";
 import { useEffect, useState } from "react";
 import { browser } from "wxt/browser";
-import { type Chat, type Conversation, find, load, save } from "../../../entities/library";
+import { type Chat, type Conversation, find, load, pause, save } from "../../../entities/library";
 import type { Source } from "../../../shared/lib/chat";
+import { key } from "../../../shared/lib/chat";
 
 type State = { tab: number; source: Source; choices: Conversation[]; chat?: Chat };
 
@@ -20,6 +22,32 @@ export function useConnection() {
   const [editing, setEditing] = useState(false);
   const [conversation, select] = useState("");
   const [title, rename] = useState("");
+  const source = state?.source;
+  useEffect(() => {
+    if (source?.service !== "Claude") return;
+    const subscription = liveQuery(() => find(source)).subscribe({
+      next: (chat) => setState((old) => (old && old.source === source ? { ...old, chat } : old)),
+      error: () => setError(true),
+    });
+    return () => subscription.unsubscribe();
+  }, [source]);
+  async function control(paused: boolean) {
+    if (!state?.chat || busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const current = await inspect();
+      if (current.tab !== state.tab || key(current.source) !== key(state.source))
+        throw new Error("Source changed");
+      await pause(state.source, paused);
+      await browser.tabs.sendMessage(state.tab, { kind: "refresh" });
+    } catch {
+      console.error("Synchronization command failed");
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     inspect()
       .then(setState, () => {
@@ -58,5 +86,6 @@ export function useConnection() {
     title,
     rename,
     connect,
+    control,
   };
 }

@@ -27,6 +27,11 @@ export default defineContentScript({
       return rows;
     }
     browser.runtime.onMessage.addListener((request, _, reply) => {
+      if (request?.kind === "refresh") {
+        reset();
+        reply(true);
+        return;
+      }
       if (request?.kind !== "inspect") return;
       inspect(request.expected).then(reply, () => reply(null));
       return true;

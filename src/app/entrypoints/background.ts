@@ -1,13 +1,16 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
-import { find, linked, save } from "../../entities/library";
+import { beginRead, find, linked, save } from "../../entities/library";
 import { watcher } from "../../features/sync";
 
 const sync = watcher({
   linked: async (chat) => Boolean(await linked(chat)),
   find: async (source) => Boolean(await find(source)),
   inspect: (tab) => browser.tabs.sendMessage(tab, { kind: "inspect" }),
-  read: (tab, source) => browser.tabs.sendMessage(tab, { kind: "inspect", expected: source }),
+  read: async (tab, source) => {
+    if (source.service === "Claude" && !(await beginRead(source))) return null;
+    return browser.tabs.sendMessage(tab, { kind: "inspect", expected: source });
+  },
   write: (source, rows, current) => save(source, rows, undefined, current),
   now: Date.now,
 });

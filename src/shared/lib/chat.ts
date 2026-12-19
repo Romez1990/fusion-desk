@@ -1,5 +1,13 @@
 export type Source = { service: "Claude" | "Grok"; account: string; chat: string; org: string };
-export type Message = { id: string; author: "user" | "assistant"; text: string };
+export type Message = {
+  id: string;
+  author: "user" | "assistant";
+  text: string;
+  exact?: number;
+  estimated?: number;
+  parent?: string;
+  status?: "generating" | "complete" | "interrupted" | "error";
+};
 export function key(source: Source) {
   return JSON.stringify([source.service, source.account, source.org, source.chat]);
 }
@@ -22,7 +30,24 @@ export function messages(value: unknown) {
   const rows = value
     .map((item) => {
       const row = record(item);
-      return message(row.id, row.author, row.text);
+      const result = message(row.id, row.author, row.text);
+      if (row.parent !== undefined) result.parent = identifier(row.parent);
+      for (const field of ["exact", "estimated"] as const) {
+        const time = row[field];
+        if (time === undefined) continue;
+        if (typeof time !== "number" || !Number.isFinite(new Date(time).getTime()))
+          throw new Error("Invalid time");
+        result[field] = time;
+      }
+      const status = row.status;
+      if (
+        status === "generating" ||
+        status === "complete" ||
+        status === "interrupted" ||
+        status === "error"
+      )
+        result.status = status;
+      return result;
     })
     .filter((row) => row.text.trim());
   if (!rows.length || new Set(rows.map((row) => row.id)).size !== rows.length)
