@@ -5,6 +5,8 @@ export type Conversation = { id: string; title: string };
 
 const db = new Dexie("fusion-desk");
 db.version(1).stores({ conversations: "id" });
+db.version(2).stores({ chats: "id,conversation,chat" });
+// Dexie recreates table handles when the schema changes.
 const conversations: Table<Conversation, string> = db.table("conversations");
 
 export async function load() {
@@ -28,7 +30,6 @@ export async function rename(id: string, title: string) {
 }
 
 export type Chat = Source & { id: string; conversation: string; updated: number; rows: Message[] };
-db.version(2).stores({ chats: "id,conversation,chat" });
 const chats: Table<Chat, string> = db.table("chats");
 
 export function linked(chat: string) {
