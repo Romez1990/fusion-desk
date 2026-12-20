@@ -15,13 +15,26 @@ type Dependencies = {
 const leaseTimeout = 9000;
 
 export function watcher(api: Dependencies) {
-  const leases = writers(leaseTimeout);
+  let leases = writers(leaseTimeout);
+  let suspended = false;
   const pending = new Map<number, symbol>();
+  async function suspend<T>(task: () => Promise<T>) {
+    suspended = true;
+    pending.clear();
+    leases = writers(leaseTimeout);
+    try {
+      return await task();
+    } finally {
+      suspended = false;
+    }
+  }
   function release(tab: number) {
     pending.delete(tab);
     leases.release(tab);
   }
   async function watch(tab: number, chat: string, changed: boolean) {
+    if (suspended) return false;
+    const session = leases;
     if (!changed) return leases.renew(tab, api.now());
     // A tab can return to the same source while a prior request is still in flight.
     const token = Symbol();
@@ -44,12 +57,12 @@ export function watcher(api: Dependencies) {
         await api.write(source, rows, current);
         written = true;
       } finally {
-        if (!written) await api.failed?.(source);
+        if (!written && leases === session) await api.failed?.(source);
       }
       return true;
     } finally {
       if (active()) pending.delete(tab);
     }
   }
-  return { watch, release };
+  return { watch, release, suspend };
 }

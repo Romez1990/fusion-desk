@@ -24,6 +24,7 @@ import {
 import { Busy } from "../../../shared/ui/Busy";
 
 import type { useMemory } from "../model/useMemory";
+import { Backups } from "./Backups";
 export function useSources() {
   const [rows, set] = useState<Chat[]>([]);
   const [failed, fail] = useState(false);
@@ -97,6 +98,7 @@ export function Management({ state, chats }: Props) {
             {busy && <Busy />}
             {page === "Настройки" ? (
               <Stack spacing={2}>
+                <Backups />
                 <h3>Аккаунты</h3>
                 {!accounts.size && "Подключите чат через попап."}
                 {[...accounts].map(([id, c]) => (

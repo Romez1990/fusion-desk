@@ -24,6 +24,7 @@ export default defineConfig({
   },
   dev: { server: { host: "127.0.0.1" } },
   manifest: {
+    permissions: ["alarms", "downloads", "notifications", "offscreen"],
     host_permissions: [
       "https://claude.ai/*",
       "https://grok.com/*",

@@ -1,4 +1,4 @@
-import type { Chat, FailedTitle } from "../entities/library";
+import { type BackupState, type Chat, type FailedTitle, failureText } from "../entities/library";
 import { chatLinks, type Source, services } from "../shared/lib/chat";
 
 type Tab = { id?: number; url?: string; windowId: number };
@@ -15,9 +15,16 @@ export type Issue = {
   resume?: boolean;
   dialog?: string;
   title?: FailedTitle;
+  backup?: { epoch: string; busy: boolean };
 };
 
-export function problems(tabs: Tab[], chats: Chat[], now: number, titles: FailedTitle[] = []) {
+export function problems(
+  tabs: Tab[],
+  chats: Chat[],
+  now: number,
+  titles: FailedTitle[] = [],
+  backup?: BackupState,
+) {
   const result: Issue[] = titles.map((title) => ({
     id: `title-${title.id}`,
     time: title.time,
@@ -26,6 +33,15 @@ export function problems(tabs: Tab[], chats: Chat[], now: number, titles: Failed
     tabs: [],
     title,
   }));
+  if (backup?.schedule.error)
+    result.push({
+      id: "backup",
+      time: backup.schedule.error.time,
+      error: true,
+      text: failureText(backup.schedule),
+      tabs: [],
+      backup: { epoch: backup.epoch, busy: !!backup.active },
+    });
   const all: Target[] = [];
   for (const service of services) {
     const origin = new URL(chatLinks[service]).origin;

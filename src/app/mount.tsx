@@ -5,11 +5,35 @@ import "@fontsource/roboto/700.css";
 import { CssBaseline, createTheme, ThemeProvider, useMediaQuery } from "@mui/material";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { bindPage, observeBackup } from "../entities/library";
 
 export function mount(page: ReactNode) {
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing root");
-  createRoot(root).render(<Theme>{page}</Theme>);
+  const app = createRoot(root);
+  let ready = false;
+  observeBackup.subscribe({
+    next(state) {
+      if (!bindPage(state?.epoch ?? "")) {
+        location.reload();
+        return;
+      }
+      if (ready) return;
+      ready = true;
+      app.render(<Theme>{page}</Theme>);
+    },
+    error() {
+      console.error("Library session unavailable");
+      app.render(
+        <div role="alert">
+          Не удалось открыть библиотеку.{" "}
+          <button type="button" onClick={() => location.reload()}>
+            Повторить
+          </button>
+        </div>,
+      );
+    },
+  });
 }
 
 function Theme({ children }: { children: ReactNode }) {

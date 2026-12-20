@@ -1,11 +1,13 @@
 import { Alert, Button, Stack } from "@mui/material";
 import { useEffect, useState } from "react";
+import { Busy } from "../shared/ui/Busy";
 import { focusTab, resolveIssue, subscribeIssues } from "./issues";
 import type { Issue } from "./problems";
 
 export function Panel() {
   const [issues, set] = useState<Issue[]>([]);
   const [failed, fail] = useState(false);
+  const [starting, start] = useState(false);
   useEffect(() => subscribeIssues(set), []);
   const [first, ...rest] = issues;
   if (!first) return null;
@@ -28,6 +30,20 @@ export function Panel() {
         <br />
         {issue.text}
         <Stack sx={{ alignItems: "start" }}>
+          {issue.backup && (
+            <Stack direction="row" sx={{ alignItems: "center" }}>
+              <Button
+                disabled={starting || issue.backup.busy}
+                onClick={() => {
+                  start(true);
+                  run(resolveIssue(issue).finally(() => start(false)));
+                }}
+              >
+                Повторить сейчас
+              </Button>
+              {(starting || issue.backup.busy) && <Busy />}
+            </Stack>
+          )}
           {issue.tabs.map((tab, index) => (
             <Button key={tab.id} onClick={() => run(focusTab(tab))}>
               {tab.service} · Вкладка {index + 1}

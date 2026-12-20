@@ -2,6 +2,7 @@ import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
 import { beginRead, cleanup, failRead, find, linked, save } from "../../entities/library";
 import { watcher } from "../../features/sync";
+import { registerBackups } from "../backups";
 import { subscribeIssues } from "../issues";
 
 const sync = watcher({
@@ -18,6 +19,7 @@ const sync = watcher({
   now: Date.now,
 });
 export default defineBackground(() => {
+  registerBackups(sync.suspend);
   void cleanup().catch(() => console.error("Trash cleanup failed"));
   void failRead().catch(() => console.error("Read recovery failed"));
   subscribeIssues((issues) => {

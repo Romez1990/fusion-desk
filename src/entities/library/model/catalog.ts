@@ -53,7 +53,7 @@ export function folderChange(m: Memory, f: Folder, create = false) {
 function key(scope: string, id: string) {
   return JSON.stringify([scope, id]);
 }
-function locationKey(k: string): [string, string] {
+export function locationKey(k: string): [string, string] {
   const parts: unknown = JSON.parse(k);
   if (
     !Array.isArray(parts) ||

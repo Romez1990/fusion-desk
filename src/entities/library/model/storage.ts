@@ -4,12 +4,18 @@ import { archive, arrange, purge, recover, transfer } from "./catalog";
 import { mergeHistory } from "./history";
 import { Changed, type Memory } from "./memory";
 import { type Action, change, validateLocal } from "./messages";
+import { type BackupKind, type BackupState, sunday } from "./schedule";
+import type { Snapshot } from "./snapshot";
 
 export type Conversation = { id: string; title: string };
 
 const db = new Dexie("fusion-desk");
 db.version(1).stores({ conversations: "id" });
 db.version(2).stores({ chats: "id,conversation,chat" });
+db.version(3).stores({ memory: "revision" });
+db.version(4).stores({ failedTitles: "id" });
+db.version(5).stores({ archives: "id" });
+db.version(6).stores({ backups: "" });
 // Dexie recreates table handles when the schema changes.
 const conversations: Table<Conversation, string> = db.table("conversations");
 
@@ -26,12 +32,10 @@ export async function load() {
 export async function create(title: string, folder = "") {
   const row = { id: crypto.randomUUID(), title };
   if (!title.trim()) throw new Changed();
-  if (folder)
-    await db.transaction("rw", conversations, memory, async () => {
-      await transactMemory((m) => arrange(m, "dialogs", row.id, folder));
-      await conversations.add(row);
-    });
-  else await conversations.add(row);
+  await write(folder ? [conversations, memory] : [conversations], async () => {
+    if (folder) await transactMemory((m) => arrange(m, "dialogs", row.id, folder));
+    await conversations.add(row);
+  });
   return row;
 }
 
@@ -46,23 +50,98 @@ export type Chat = Source & {
   failedAt?: number;
 };
 const chats: Table<Chat, string> = db.table("chats");
-db.version(3).stores({ memory: "revision" });
 const memory: Table<Memory, number> = db.table("memory");
 export type FailedTitle = { id: string; title: string; time: number };
-db.version(4).stores({ failedTitles: "id" });
 const failedTitles: Table<FailedTitle, string> = db.table("failedTitles");
-db.version(5).stores({ archives: "id" });
 const archives: Table<{ id: string; rows: Chat[] }, string> = db.table("archives");
+const backups: Table<BackupState, string> = db.table("backups");
+const library = [conversations, chats, memory, archives, failedTitles, backups];
+const stateKey = "library";
+let pageEpoch: string | undefined;
+
+export const observeBackup = liveQuery(() => backups.get(stateKey));
+
+// Pin each extension page to its original library, including queued autosaves.
+export function bindPage(epoch: string) {
+  pageEpoch ??= epoch;
+  return epoch === pageEpoch;
+}
+
+function write<T>(tables: Table[], task: () => Promise<T>) {
+  return db.transaction("rw", [...tables, backups], async () => {
+    if (pageEpoch !== undefined && ((await backups.get(stateKey))?.epoch ?? "") !== pageEpoch)
+      throw new Changed();
+    return task();
+  });
+}
+
+export function backupState() {
+  return db.transaction("rw", backups, async () => {
+    const stored = await backups.get(stateKey);
+    if (stored) return stored;
+    const initial: BackupState = {
+      libraryId: crypto.randomUUID(),
+      epoch: "",
+      schedule: { next: sunday(Date.now()), failures: 0 },
+    };
+    await backups.add(initial, stateKey);
+    return initial;
+  });
+}
+export async function saveBackupState(state: BackupState) {
+  await backups.put(state, stateKey);
+}
+export function snapshot(kind: BackupKind) {
+  return db.transaction("r", library, async (): Promise<Snapshot> => {
+    const state = await backups.get(stateKey);
+    if (!state) throw new Changed();
+    return {
+      version: 1,
+      libraryId: state.libraryId,
+      created: Date.now(),
+      kind,
+      schedule: state.schedule,
+      conversations: await load(),
+      chats: await chats.toArray(),
+      memory: await readMemory(),
+      archives: await archives.toArray(),
+      failedTitles: await failedTitles.toArray(),
+    };
+  });
+}
+
+export function replaceLibrary(file: Snapshot, now: number) {
+  const draft = structuredClone(file.memory);
+  const expired = new Set(purge(draft, now));
+  const schedule = { ...file.schedule };
+  if (schedule.next !== undefined && !schedule.failures) schedule.next = sunday(now);
+  const state: BackupState = { libraryId: file.libraryId, epoch: crypto.randomUUID(), schedule };
+  return db.transaction("rw", library, async () => {
+    if ((await backups.get(stateKey))?.active) throw new Changed();
+    for (const table of library) await table.clear();
+    await conversations.bulkAdd(file.conversations);
+    await chats.bulkAdd(file.chats);
+    await memory.add(draft);
+    await archives.bulkAdd(file.archives.filter((row) => !expired.has(row.id)));
+    await failedTitles.bulkAdd(file.failedTitles);
+    await saveBackupState(state);
+    return state;
+  });
+}
+
 export const observeTitles = liveQuery(() => failedTitles.toArray());
 export async function rename(id: string, title: string, expectedTime?: number) {
   try {
-    await db.transaction("rw", conversations, failedTitles, async () => {
+    await write([conversations, failedTitles], async () => {
       if (expectedTime !== undefined && (await failedTitles.get(id))?.time !== expectedTime) return;
       if (!(await conversations.update(id, { title }))) throw new Error("Missing conversation");
       await failedTitles.delete(id);
     });
   } catch (error) {
-    if (expectedTime === undefined) await failedTitles.put({ id, title, time: Date.now() });
+    if (expectedTime === undefined && !(error instanceof Changed))
+      await write([conversations, failedTitles], async () => {
+        if (await conversations.get(id)) await failedTitles.put({ id, title, time: Date.now() });
+      });
     throw error;
   }
 }
@@ -89,7 +168,7 @@ export function updateTemplate(before: Template, after: Template) {
   });
 }
 function transactMemory(change: (draft: Memory) => void) {
-  return db.transaction("rw", memory, async () => {
+  return write([memory], async () => {
     const draft = await readMemory();
     change(draft);
     await storeMemory(draft);
@@ -115,10 +194,12 @@ export function linked(chat: string) {
 export async function pause(source: Source, paused: boolean) {
   const hour = 3600000;
   if (
-    !(await chats.update(key(source), {
-      pausedUntil: paused ? Date.now() + hour : 0,
-      ...(paused ? { unfinished: false, failedAt: undefined } : {}),
-    }))
+    !(await write([chats], async () =>
+      chats.update(key(source), {
+        pausedUntil: paused ? Date.now() + hour : 0,
+        ...(paused ? { unfinished: false, failedAt: undefined } : {}),
+      }),
+    ))
   )
     throw new Error("Missing chat");
 }
@@ -152,7 +233,7 @@ function validate(chat: Chat) {
   });
 }
 export function updateMessage(id: string, expected: Message, action: Action) {
-  return db.transaction("rw", chats, async () => {
+  return write([chats], async () => {
     const chat = await chats.get(id);
     if (!chat) throw new Error("Missing chat");
     validate(chat);
@@ -180,7 +261,7 @@ export async function save(
   current: () => boolean = () => true,
 ) {
   const rows = messages(input);
-  return db.transaction("rw", conversations, chats, async () => {
+  return write([conversations, chats], async () => {
     const existing = await find(source);
     if ((existing?.pausedUntil ?? 0) > Date.now()) throw new Error("Paused");
     if (existing && target) throw new Error("Already connected");
@@ -206,14 +287,14 @@ export async function save(
   });
 }
 export function moveChat(source: Chat, to: string) {
-  return db.transaction("rw", conversations, chats, async () => {
+  return write([conversations, chats], async () => {
     const chat = await find(source);
     if (!chat || !(await conversations.get(to))) throw new Changed();
     await chats.put(transfer(chat, source.conversation, to));
   });
 }
 export function discard(dialog: string, source?: string) {
-  return db.transaction("rw", [conversations, chats, memory, archives, failedTitles], async () => {
+  return write([conversations, chats, memory, archives, failedTitles], async () => {
     const row = await conversations.get(dialog);
     if (!row || (!source && (await failedTitles.get(dialog)))) throw new Changed();
     const rows = source
@@ -228,7 +309,7 @@ export function discard(dialog: string, source?: string) {
   });
 }
 export function restore(id: string) {
-  return db.transaction("rw", [conversations, chats, memory, archives], async () => {
+  return write([conversations, chats, memory, archives], async () => {
     const m = await readMemory();
     const saved = await archives.get(id);
     const rows = saved?.rows ?? [];
@@ -253,7 +334,7 @@ export function restore(id: string) {
   });
 }
 export function cleanup() {
-  return db.transaction("rw", memory, archives, async () => {
+  return write([memory, archives], async () => {
     const m = await readMemory();
     const before = JSON.stringify(m);
     const ids = purge(m, Date.now());

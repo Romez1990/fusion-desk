@@ -92,3 +92,28 @@ it("integration: reports a failed read only for the confirmed source", async () 
   await sync.watch(1, a.chat, true);
   expect(failed).toHaveBeenCalledTimes(1);
 });
+
+it("integration: discards pre-restore reads and checks the account again after replacement", async () => {
+  const { sync, read, inspect, saved, failed } = setup();
+  const pending = Promise.withResolvers<string>();
+  const started = Promise.withResolvers<void>();
+  read.mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  });
+  const first = sync.watch(1, a.chat, true);
+  await started.promise;
+  await sync.suspend(async () => {
+    expect(await sync.watch(2, a.chat, true)).toBe(false);
+  });
+  pending.resolve("Late");
+  await first;
+  expect(saved.size).toBe(0);
+  expect(failed).not.toHaveBeenCalled();
+  expect(await sync.watch(1, a.chat, false)).toBe(false);
+  inspect.mockResolvedValueOnce(b);
+  await sync.watch(1, a.chat, true);
+  expect(saved.size).toBe(0);
+  await sync.watch(2, a.chat, true);
+  expect(saved.get(key(a))).toBe("Marker 2");
+});

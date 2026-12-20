@@ -25,7 +25,21 @@ export {
 } from "./model/memory";
 export { type Action, content, mark, marks, parts, relocate, working } from "./model/messages";
 export {
+  type BackupKind,
+  type BackupState,
+  configure,
+  type Download,
+  type Failure,
+  failureText,
+  finished,
+  type Schedule,
+  sunday,
+} from "./model/schedule";
+export { InvalidBackup, parseBackup, type Snapshot, UnsupportedBackup } from "./model/snapshot";
+export {
+  backupState,
   beginRead,
+  bindPage,
   type Chat,
   type Conversation,
   cleanup,
@@ -38,13 +52,17 @@ export {
   linked,
   load,
   moveChat,
+  observeBackup,
   observeChats,
   observeMemory,
   observeTitles,
   pause,
   rename,
+  replaceLibrary,
   restore,
   save,
+  saveBackupState,
+  snapshot,
   updateMessage,
   updateTemplate,
   writeMemory,
