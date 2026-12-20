@@ -112,40 +112,54 @@ export async function readChat(
     );
     if (data.uuid !== source.chat || !Array.isArray(data.chat_messages))
       throw new Error("Invalid Claude chat");
-    return messages(
-      data.chat_messages.map((value) => {
-        const row = record(value);
-        const text = Array.isArray(row.content)
-          ? row.content
-              .map(record)
-              .filter((block) => block.type === "text" && typeof block.text === "string")
-              .map((block) => block.text)
-              .join("\n")
-          : "";
-        const result = message(
-          row.uuid,
-          row.sender === "human" ? "user" : row.sender,
-          text || row.text || "",
-        );
-        if (typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at)))
-          result.exact = Date.parse(row.created_at);
-        if (
-          row.parent_message_uuid &&
-          row.parent_message_uuid !== "00000000-0000-4000-8000-000000000000" &&
-          row.parent_message_uuid !== "00000000-0000-0000-0000-000000000000"
-        )
-          result.parent = identifier(row.parent_message_uuid);
-        if (result.author === "assistant") {
-          if (row.stop_reason === "end_turn" || row.stop_reason === "stop_sequence")
-            result.status = "complete";
-          else if (row.stop_reason === "cancelled" || row.stop_reason === "max_tokens")
-            result.status = "interrupted";
-          else if (row.stop_reason === "error") result.status = "error";
-          else if (row.is_streaming === true) result.status = "generating";
-        }
-        return result;
-      }),
-    );
+    const rows = data.chat_messages.map((value) => {
+      const row = record(value);
+      const text = Array.isArray(row.content)
+        ? row.content
+            .map(record)
+            .filter((block) => block.type === "text" && typeof block.text === "string")
+            .map((block) => block.text)
+            .join("\n")
+        : "";
+      const result = message(
+        row.uuid,
+        row.sender === "human" ? "user" : row.sender,
+        text || row.text || "",
+      );
+      if (typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at)))
+        result.exact = Date.parse(row.created_at);
+      if (
+        row.parent_message_uuid &&
+        row.parent_message_uuid !== "00000000-0000-4000-8000-000000000000" &&
+        row.parent_message_uuid !== "00000000-0000-0000-0000-000000000000"
+      )
+        result.parent = identifier(row.parent_message_uuid);
+      if (result.author === "assistant") {
+        if (row.stop_reason === "end_turn" || row.stop_reason === "stop_sequence")
+          result.status = "complete";
+        else if (row.stop_reason === "cancelled" || row.stop_reason === "max_tokens")
+          result.status = "interrupted";
+        else if (row.stop_reason === "error") result.status = "error";
+        else if (row.is_streaming === true) result.status = "generating";
+      }
+      return result;
+    });
+    // Resolve links before messages() filters out empty turns.
+    const empty = new Map<string, string>();
+    for (const row of rows) {
+      if (row.author === "assistant" && !row.text.trim() && row.parent)
+        empty.set(row.id, row.parent);
+    }
+    for (const row of rows) {
+      if (!row.text.trim()) continue;
+      const seen = new Set<string>();
+      while (row.parent && empty.has(row.parent)) {
+        if (seen.has(row.parent)) throw new Error("Circular Claude history");
+        seen.add(row.parent);
+        row.parent = empty.get(row.parent);
+      }
+    }
+    return messages(rows);
   }
   const path = `/rest/app-chat/conversations/${source.chat}`;
   const tree = await request(`${path}/response-node?includeThreads=true`);

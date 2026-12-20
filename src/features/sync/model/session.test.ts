@@ -58,6 +58,26 @@ it.each([
   expect(route(`${site + path}second`, `${cookie}=b`)?.identity).toBe("b");
 });
 
+it("unit: follows empty Claude replies without bypassing missing parents", async () => {
+  const prompt = { sender: "human", text: "same" };
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      uuid: source.chat,
+      chat_messages: [
+        { ...prompt, uuid: "a" },
+        { uuid: "b", sender: "assistant", text: " ", parent_message_uuid: "a" },
+        { ...prompt, uuid: "c", parent_message_uuid: "b" },
+        { uuid: "d", sender: "assistant", text: "reply", parent_message_uuid: "missing" },
+      ],
+    }),
+  );
+  expect((await readChat(source)).map(({ id, parent }) => [id, parent])).toEqual([
+    ["a", undefined],
+    ["c", "a"],
+    ["d", "missing"],
+  ]);
+});
+
 it("unit: reads Claude text blocks and preserves repeated prompts", async () => {
   const row = { uuid: "one", sender: "human", content: [{ type: "text", text: "Marker A" }] };
   vi.stubGlobal(
