@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img">
+  <title>Fusion Desk - Folded F - wing</title>
+  <path fill="#2945B9" d="M8 6H25V51L8 61Z"/>
+  <path fill="#3B5BDB" d="M8 6H62L46 22H25ZM8 43L25 28H52L37 43Z"/>
+  <path fill="#829EFF" d="M8 6L25 22H8Z"/>
+  <path fill="#70DEFF" d="M25 22H39L25 36Z"/>
+  <path fill="#192F94" d="M8 43H25L8 54Z"/>
+  <path fill="#829EFF" d="M62 6L46 22H35ZM52 28L37 43H27Z"/>
+</svg>

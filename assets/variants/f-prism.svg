@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img">
+  <title>Fusion Desk - Folded F - prism</title>
+  <path fill="#3B5BDB" d="M8 5H60L49 20H25V51L8 61ZM25 28H51L40 42H25Z"/>
+  <path fill="#2945B9" d="M8 5L25 20V51L8 61Z"/>
+  <path fill="#829EFF" d="M8 5H38L25 20ZM25 28H51L40 42Z"/>
+  <path fill="#70DEFF" d="M25 20H41L25 36Z"/>
+  <path fill="#192F94" d="M8 5L25 20L8 39Z"/>
+  <path fill="#3B5BDB" d="M8 39L25 20V42Z"/>
+  <path fill="#829EFF" d="M8 39L25 42L8 61Z"/>
+  <path fill="#2945B9" d="M38 5H60L49 20Z"/>
+  <path fill="#70DEFF" d="M8 5H23L25 20Z"/>
+</svg>
