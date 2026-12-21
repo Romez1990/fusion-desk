@@ -1,5 +1,5 @@
 {
-  "include": ["src", "wxt.config.ts", ".wxt/wxt.d.ts"],
+  "include": ["src", "scripts", "wxt.config.ts", ".wxt/wxt.d.ts"],
   "compilerOptions": {
     "target": "ES2024",
     "module": "ESNext",

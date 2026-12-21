@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "wxt";
 
+import { generateIcons } from "./scripts/generate-icons";
+
 const chromeProfile = resolve(".chrome-profile");
 mkdirSync(chromeProfile, { recursive: true });
 
@@ -10,6 +12,7 @@ export default defineConfig({
   entrypointsDir: "app/entrypoints",
   modules: ["@wxt-dev/module-react"],
   hooks: {
+    ready: ({ config }) => generateIcons(config.root, config.publicDir),
     // Keep library dependencies out of the production popup.
     "entrypoints:grouped": ({ config }, groups) => {
       if (config.mode !== "production") return;
